@@ -2,7 +2,7 @@
   "expo": {
     "name": "Raf",
     "slug": "raf-pdf-kitaplik",
-    "version": "0.1.0",
+    "version": "1.0.0",
     "scheme": "rafpdf",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
@@ -11,7 +11,9 @@
       "supportsTablet": true,
       "bundleIdentifier": "app.raf.pdfkitaplik",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "CFBundleDevelopmentRegion": "tr",
+        "CFBundleLocalizations": ["tr"]
       }
     },
     "android": {
@@ -39,7 +41,7 @@
           }
         }
       ],
-      ["expo-audio", { "microphonePermission": false }]
+      ["expo-audio", { "microphonePermission": false, "enableBackgroundPlayback": false }]
     ],
     "owner": "meeeellliiihh",
     "runtimeVersion": {

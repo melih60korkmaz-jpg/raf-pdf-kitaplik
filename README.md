@@ -49,3 +49,7 @@ Dosya 512 KB'lık parçalar hâlinde istenir; yalnızca yakındaki sayfalar (en 
 - Yedek dosyası şifresizdir.
 
 - İçindekiler (PDF'te varsa), parolalı PDF açma (parola saklanmaz; bu kitaplarda rafta kapak üretilmez) ve PDF'teki yazar adını alma desteklenir.
+
+## TestFlight
+
+Mağaza derlemesi `eas.json` içindeki `production` profilini kullanır (`app.raf.pdfkitaplik`). Derleme numarası her seferinde kendiliğinden artar.
