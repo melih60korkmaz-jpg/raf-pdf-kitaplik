@@ -3,5 +3,7 @@
   "build": {
     "production": { "channel": "production", "autoIncrement": true }
   },
-  "submit": { "production": {} }
+  "submit": {
+    "production": { "ios": { "ascAppId": "6853521443" } }
+  }
 }
