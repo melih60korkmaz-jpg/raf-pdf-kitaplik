@@ -23,7 +23,7 @@ export function AudioBar({ state, controller, page }: { state: SpeechState; cont
       (all) => setVoices(all.filter((v) => v.language.toLowerCase().startsWith('tr'))),
       () => setVoices([]),
     );
-  }, []);
+  }, [picking]);
 
   const playing = state.status === 'playing';
   const toggle = () => (playing ? controller.pause() : state.status === 'paused' ? controller.resume() : controller.start(page));
@@ -59,7 +59,7 @@ export function AudioBar({ state, controller, page }: { state: SpeechState; cont
       {picking && (
         <Sheet title="Türkçe sesler" onClose={() => setPicking(false)}>
           <ScrollView>
-            {[{ identifier: '', name: 'Sistem varsayılanı', quality: '', language: 'tr-TR' }, ...(voices ?? [])].map((voice) => (
+            {[{ identifier: '', name: 'Otomatik (en doğal ses)', quality: '', language: 'tr-TR' }, ...(voices ?? [])].map((voice) => (
               <Pressable
                 key={voice.identifier}
                 accessibilityRole="button"
@@ -75,6 +75,12 @@ export function AudioBar({ state, controller, page }: { state: SpeechState; cont
                 {settings.speechVoice === voice.identifier && <Text tone="accent">✓</Text>}
               </Pressable>
             ))}
+            {!!voices?.length && !voices.some((v) => v.quality === 'Enhanced') && (
+              <Text variant="caption" tone="secondary" style={styles.hint}>
+                Daha doğal bir ses için iPhone’da Ayarlar › Erişilebilirlik › Seslendirilen İçerik › Sesler › Türkçe bölümünden
+                “Gelişmiş” sesi indir. Raf onu kendiliğinden kullanır.
+              </Text>
+            )}
             {voices?.length === 0 && (
               <Text variant="caption" tone="secondary">
                 Cihazda Türkçe ses bulunamadı. iOS: Ayarlar › Erişilebilirlik › Seslendirilen İçerik › Sesler.
@@ -89,6 +95,7 @@ export function AudioBar({ state, controller, page }: { state: SpeechState; cont
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  hint: { paddingVertical: spacing.md },
   center: { textAlign: 'center' },
   bar: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, gap: 2 },
   controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' },

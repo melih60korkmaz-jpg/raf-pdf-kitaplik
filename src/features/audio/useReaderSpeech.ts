@@ -5,6 +5,11 @@ import { AppState } from 'react-native';
 import { useSettings } from '../settings/SettingsProvider';
 import { SpeechController, type SpeechState } from './speechController';
 
+/** Kullanıcı ses seçmediyse, telefona indirilmiş gelişmiş Türkçe ses varsa o kullanılır. */
+export function bestTurkishVoice(voices: Speech.Voice[]): string | undefined {
+  return voices.find((v) => v.language.toLowerCase().startsWith('tr') && v.quality === 'Enhanced')?.identifier;
+}
+
 interface Options {
   requestPage: (page: number) => void;
   pageCount: number;
@@ -17,6 +22,19 @@ export function useReaderSpeech(options: Options) {
   latest.current = { options, settings };
   const [state, setState] = useState<SpeechState>({ status: 'idle', page: 1, index: 0, total: 0, notice: null });
 
+  const automatic = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    const look = () =>
+      void Speech.getAvailableVoicesAsync().then(
+        (voices) => (automatic.current = bestTurkishVoice(voices)),
+        () => {},
+      );
+    look();
+    // Ses, Ayarlar'dan indirilip uygulamaya dönülünce de fark edilsin.
+    const subscription = AppState.addEventListener('change', (next) => next === 'active' && look());
+    return () => subscription.remove();
+  }, []);
+
   const [controller] = useState(
     () =>
       new SpeechController(
@@ -24,7 +42,7 @@ export function useReaderSpeech(options: Options) {
           speak: (text, { onDone, onError }) =>
             Speech.speak(text, {
               language: 'tr-TR',
-              voice: latest.current.settings.speechVoice || undefined,
+              voice: latest.current.settings.speechVoice || automatic.current,
               rate: latest.current.settings.speechRate,
               useApplicationAudioSession: false,
               onDone,
