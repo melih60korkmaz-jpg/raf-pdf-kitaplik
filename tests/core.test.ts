@@ -19,11 +19,12 @@ import { searchKey, trCompare } from '../src/utils/turkish.ts';
 import { addBookmark, addHighlight, addNote, deleteMark, listBookmarks, listHighlights, listNotes, updateNote } from '../src/database/repositories/marksRepository.ts';
 import { insertSession, listSessions } from '../src/database/repositories/sessionRepository.ts';
 import { SpeechController } from '../src/features/audio/speechController.ts';
-import { pageSentences, splitSentences } from '../src/features/audio/textCleaning.ts';
+import { fixEncoding, pageSentences, splitSentences, toSpeech } from '../src/features/audio/textCleaning.ts';
 import { formatDuration, lastDays, readingSummary, streak } from '../src/features/statistics/reading.ts';
 import { SessionTracker } from '../src/features/statistics/sessionTracker.ts';
 import { readHeader, writeHeader } from '../src/services/backup/backupFormat.ts';
 import { collectManifest, restoreRecords } from '../src/services/backup/restoreData.ts';
+import { layoutLines } from '../src/services/pdf/textLines.ts';
 import { findAll } from '../src/services/pdf/textMatch.ts';
 import { plausibleAuthor } from '../src/services/pdf/metadata.ts';
 import { neighborSpread, spreadPages, spreadStart } from '../src/services/pdf/spreads.ts';
@@ -234,15 +235,55 @@ test('metin eşleştirme: boşluk, tire ve büyük harf farkı yok sayılır', (
   assert.deepEqual(findAll(text, '   '), []);
 });
 
+const L = (text: string, paragraph = false) => ({ text, paragraph });
+const said = (page: number, pages: Parameters<typeof pageSentences>[1]) => pageSentences(page, pages).map((s) => s.say);
+
 test('sesli okuma metni temizlenir', () => {
-  const lines = ['KÜRK MANTOLU MADONNA 12', 'Raif Efendi sessiz bir adam-', 'dı. Dr. Ahmet A. Bey geldi.', '"Nasılsın?" dedi. 3. bölüm', 'burada biter…', '13'];
-  const sentences = pageSentences(lines, [['KÜRK MANTOLU MADONNA 11']]);
-  assert.deepEqual(sentences, ['Raif Efendi sessiz bir adamdı.', 'Dr. Ahmet A. Bey geldi.', '"Nasılsın?" dedi.', '3. bölüm burada biter…']);
-  assert.ok(splitSentences('a '.repeat(400)).every((s) => s.length <= 300));
-  assert.deepEqual(pageSentences([], []), []);
+  const lines = [L('KÜRK MANTOLU MADONNA 12', true), L('Raif Efendi sessiz bir adam-', true), L('dı. Dr. Ahmet A. Bey geldi.'), L('"Nasılsın?" dedi. 3. bölüm'), L('burada biter…'), L('13', true)];
+  const other = { page: 11, lines: [L('KÜRK MANTOLU MADONNA 11', true), L('Bitti.')] };
+  assert.deepEqual(said(12, [other, { page: 12, lines }]), ['Raif Efendi sessiz bir adamdı.', 'Doktor Ahmet A. Bey geldi.', '"Nasılsın?" dedi.', '3. bölüm burada biter…']);
+  assert.ok(said(1, [{ page: 1, lines: [L('a '.repeat(600), true)] }]).every((s) => s.length <= 420));
+  assert.deepEqual(said(1, []), []);
+  assert.deepEqual(splitSentences('Geldi. Gitti.'), ['Geldi.', 'Gitti.']);
+});
+
+test('sesli okuma: sayfayı aşan cümle bir kez ve bütün okunur', () => {
+  const pages = [
+    { page: 14, lines: [L('Önceki sayfa bitti.', true), L('Bu kaynakları, Char-')] },
+    { page: 15, lines: [L('Teşekkür', true), L('17', true), L('les Darwin’in eserleriyle birlikte. kitabın sonunda', true), L('bulabilirsiniz.'), L('Bu isimler çok değerli.', true)] },
+    { page: 16, lines: [L('18', true), L('Teşekkür', true), L('Yeni sayfa.', true)] },
+  ];
+  assert.deepEqual(said(14, pages), ['Önceki sayfa bitti.', 'Bu kaynakları, Charles Darwin’in eserleriyle birlikte, kitabın sonunda bulabilirsiniz.']);
+  assert.deepEqual(said(15, pages), ['Bu isimler çok değerli.']);
+  assert.equal(pageSentences(14, pages)[1].mark, 'Bu kaynakları, Char-');
+});
+
+test('sesli okuma: okunuş düzeltmeleri', () => {
+  assert.equal(toSpeech('İnsanların %60’ı böyledir.12'), 'İnsanların yüzde 60’ı böyledir.');
+  assert.equal(toSpeech('T e ş e k k ü r'), 'Teşekkür');
+  assert.equal(toSpeech('BEDEN DİLİ ve ABD'), 'Beden Dili ve ABD');
+  assert.equal(toSpeech('Elma, armut vb. meyveler, bkz. s. 12'), 'Elma, armut ve benzeri meyveler, bakınız sayfa 12');
+  assert.equal(toSpeech('Giriş ........ 7'), 'Giriş, 7');
+  assert.equal(fixEncoding('þimdi aðýr'), 'şimdi ağır');
+});
+
+test('satır düzeni: eğik tarama, sözcük araları, girinti ve iki sütun', () => {
+  const word = (text: string, x: number, y: number) => ({ text, x, y: y + x * 0.012, width: text.length * 5, height: 10 });
+  const row = (text: string, x: number, y: number) => {
+    let at = x;
+    return text.split(' ').map((w) => (at += w.length * 5 + 4, word(w, at - w.length * 5 - 4, y)));
+  };
+  const text = 'bir iki üç dört beş altı yedi sekiz dokuz on onbir oniki onüç';
+  const page = [...row('Teşekkür', 40, 20), ...row('17', 330, 18), ...row(text, 40, 50), ...row(text, 40, 64), ...row(text.slice(4), 58, 78), ...row(text, 40, 92)];
+  const lines = layoutLines(page.reverse());
+  assert.deepEqual(lines.map((l) => l.text), ['Teşekkür', '17', text, text, text.slice(4), text]);
+  assert.deepEqual(lines.slice(2).map((l) => l.paragraph), [true, false, true, false]);
+  const columns = Array.from({ length: 8 }, (_, i) => [...row(`sol sütunun satırı no ${i}`, 40, 50 + i * 14), ...row(`sağ sütunun satırı no ${i}`, 200, 50 + i * 14)]).flat();
+  assert.deepEqual(layoutLines(columns).map((l) => l.text.slice(0, 3)), [...Array(8).fill('sol'), ...Array(8).fill('sağ')]);
 });
 
 test('sesli okuma denetimi: sırayla okur, duraklatır, boş sayfayı atlar', () => {
+  const S = (say: string) => ({ say, mark: say, pause: 0 });
   const spoken: string[] = [];
   let done = () => {};
   const requested: number[] = [];
@@ -253,7 +294,7 @@ test('sesli okuma denetimi: sırayla okur, duraklatır, boş sayfayı atlar', ()
     () => {},
   );
   controller.start(1);
-  controller.provide(1, ['Bir.', 'İki.']);
+  controller.provide(1, [S('Bir.'), S('İki.')]);
   const stale = done;
   controller.pause();
   stale();
@@ -263,7 +304,7 @@ test('sesli okuma denetimi: sırayla okur, duraklatır, boş sayfayı atlar', ()
   done();
   assert.equal(controller.state.status, 'loading');
   controller.provide(2, []);
-  controller.provide(3, ['Üç.']);
+  controller.provide(3, [S('Üç.')]);
   done();
   assert.equal(controller.state.status, 'idle');
   assert.deepEqual(spoken, ['Bir.', 'Bir.', 'İki.', 'Üç.']);

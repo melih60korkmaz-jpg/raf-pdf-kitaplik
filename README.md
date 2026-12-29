@@ -45,6 +45,7 @@ Dosya 512 KB'lık parçalar hâlinde istenir; yalnızca yakındaki sayfalar (en 
 - Sayfa kıvrılması WebGL ile yapılır; yalnızca yakınlaştırılmış açık kitapta kaydırmalı geçişe dönülür. Sayfa sesleri gerçek kayıttır: OpenGameArt, CC0 (`game-sound-effects` paketinden; kırpılıp ses düzeyi eşitlendi).
 - Sistem parlaklığı değiştirilmez; yalnızca sayfa görüntüsü karartılır.
 - Sesli okuma ekran kilitlenince duraklar; arka planda çalmaz.
+- Taranmış kitabın kendi metin katmanındaki yanlış tanınmış harfler düzeltilemez; olduğu gibi okunur.
 - Açık kitap (çift sayfa) yalnızca sayfa sayfa modunda.
 - Yedek dosyası şifresizdir.
 

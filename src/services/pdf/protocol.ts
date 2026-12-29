@@ -1,3 +1,5 @@
+import type { TextLine } from './textLines.ts';
+
 /** React Native ile WebView içindeki PDF motoru arasındaki mesajlar. */
 export interface Rect {
   /** Sayfa boyutuna göre 0–1 */
@@ -56,5 +58,5 @@ export type EngineMessage =
   | { type: 'selection-clear' }
   | { type: 'highlight-tap'; id: string }
   | { type: 'search'; query: string; matches: SearchMatch[]; done: boolean }
-  | { type: 'page-text'; page: number; lines: string[]; neighbors: string[][] }
+  | { type: 'page-text'; page: number; pages: { page: number; lines: TextLine[] }[] }
   | { type: 'error'; message: string };

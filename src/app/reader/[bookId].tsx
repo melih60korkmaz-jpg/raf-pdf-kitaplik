@@ -215,7 +215,7 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
         setSearch((current) => (current?.query === message.query ? { ...current, matches: message.matches, done: message.done } : current));
         break;
       case 'page-text':
-        speech.controller.provide(message.page, pageSentences(message.lines, message.neighbors));
+        speech.controller.provide(message.page, pageSentences(message.page, message.pages));
         break;
       case 'error':
         // Açıldıktan sonraki tek sayfalık hata okumayı kesmez.

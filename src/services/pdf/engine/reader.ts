@@ -1,6 +1,7 @@
 // Okuyucu: dikey kaydırma veya sayfa sayfa görünüm, yalnızca yakındaki sayfalar bellekte tutulur.
 import type { EngineHighlight, OutlineItem, ReaderOptions, SearchMatch } from '../protocol.ts';
 import { neighborSpread, spreadPages, spreadStart } from '../spreads.ts';
+import { layoutLines, type TextLine, type TextPiece } from '../textLines.ts';
 import { findAll } from '../textMatch.ts';
 import { Curl } from './curl.ts';
 import { fail, openDocument, post } from './document.ts';
@@ -639,25 +640,27 @@ function highlightAt(x: number, y: number): string | null {
 
 const redraw = () => views.forEach((item) => item.drawMarks(marks));
 
-async function textLines(page: number): Promise<string[]> {
+const lineCache = new Map<number, TextLine[]>();
+
+async function textLines(page: number): Promise<TextLine[]> {
+  const cached = lineCache.get(page);
+  if (cached) return cached;
   const sheet = await pdf.getPage(page);
   const content = await sheet.getTextContent();
-  const lines: string[] = [];
-  let line = '';
-  let lastY: number | null = null;
-  const flush = () => {
-    if (line.trim()) lines.push(line.replace(/\s+/g, ' ').trim());
-    line = '';
-  };
+  const viewport = sheet.getViewport({ scale: 1 });
+  const pieces: TextPiece[] = [];
   for (const item of content.items) {
-    if (!('str' in item)) continue;
-    const y = item.transform[5];
-    if (lastY !== null && Math.abs(y - lastY) > Math.max(2, item.height * 0.6)) flush();
-    line += item.str;
-    if (item.str) lastY = y;
-    if (item.hasEOL) flush();
+    if (!('str' in item) || !item.str.trim()) continue;
+    const [a, b, c, d, e, f] = item.transform;
+    const [x, y] = viewport.convertToViewportPoint(e, f);
+    const [ax, ay] = viewport.convertToViewportPoint(e + a, f + b);
+    // Çapraz filigran ve dikey kenar yazıları okunmaz.
+    if (Math.abs(Math.atan2(ay - y, ax - x)) > 0.35) continue;
+    pieces.push({ text: item.str, x, y, width: item.width, height: Math.hypot(c, d) || item.height });
   }
-  flush();
+  const lines = layoutLines(pieces);
+  if (lineCache.size > 12) lineCache.delete(lineCache.keys().next().value!);
+  lineCache.set(page, lines);
   return lines;
 }
 
@@ -812,17 +815,10 @@ export const readerCommands = {
   },
   async pageText(page: number) {
     try {
-      const edges = async (p: number) => {
-        if (p < 1 || p > pdf.numPages) return [];
-        const lines = await textLines(p);
-        return [...lines.slice(0, 2), ...lines.slice(-2)];
-      };
-      post({
-        type: 'page-text',
-        page,
-        lines: await textLines(page),
-        neighbors: [await edges(page - 1), await edges(page + 1)],
-      });
+      const pages = [];
+      // İki sayfa ötesi: üst başlıklar çoğu kitapta sağ ve sol sayfada farklıdır.
+      for (let p = Math.max(1, page - 2); p <= Math.min(pdf.numPages, page + 2); p++) pages.push({ page: p, lines: await textLines(p) });
+      post({ type: 'page-text', page, pages });
     } catch (error) {
       fail(error);
     }

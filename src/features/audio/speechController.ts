@@ -1,3 +1,5 @@
+import type { Sentence } from './textCleaning.ts';
+
 /** Cümle cümle okur. Duraklatma, Android'de de çalışsın diye durdurup aynı cümleden sürdürmektir. */
 export interface Speaker {
   speak(text: string, callbacks: { onDone(): void; onError(): void }): void;
@@ -13,9 +15,10 @@ export interface SpeechState {
 }
 
 export class SpeechController {
-  private sentences: string[] = [];
+  private sentences: Sentence[] = [];
   private generation = 0;
   private emptyPages = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
   state: SpeechState = { status: 'idle', page: 1, index: 0, total: 0, notice: null };
 
   constructor(
@@ -28,7 +31,7 @@ export class SpeechController {
   private set(changes: Partial<SpeechState>) {
     this.state = { ...this.state, ...changes };
     const speaking = this.state.status === 'playing' || this.state.status === 'paused';
-    this.onChange(this.state, speaking ? (this.sentences[this.state.index] ?? null) : null);
+    this.onChange(this.state, speaking ? (this.sentences[this.state.index]?.mark ?? null) : null);
   }
 
   start(page: number) {
@@ -40,7 +43,7 @@ export class SpeechController {
   }
 
   /** İstenen sayfanın cümleleri geldi. */
-  provide(page: number, sentences: string[]) {
+  provide(page: number, sentences: Sentence[]) {
     if (this.state.status !== 'loading' || page !== this.state.page) return;
     if (sentences.length === 0) {
       // Metinsiz (taranmış) sayfaları atlar; üç tane üst üste gelirse durur.
@@ -60,8 +63,14 @@ export class SpeechController {
 
   private speakCurrent() {
     const generation = ++this.generation;
-    this.speaker.speak(this.sentences[this.state.index], {
-      onDone: () => generation === this.generation && this.advance(1),
+    const { say, pause } = this.sentences[this.state.index];
+    this.speaker.speak(say, {
+      onDone: () => {
+        if (generation !== this.generation) return;
+        // Cümle ve paragraf arasında nefes payı.
+        if (pause > 0) this.timer = setTimeout(() => this.advance(1), pause);
+        else this.advance(1);
+      },
       onError: () => {
         if (generation !== this.generation) return;
         this.set({ status: 'paused', notice: 'Ses çalınamadı. Cihazda Türkçe ses yüklü olduğundan emin ol.' });
@@ -71,6 +80,7 @@ export class SpeechController {
 
   private halt() {
     this.generation++;
+    clearTimeout(this.timer);
     this.speaker.stop();
   }
 

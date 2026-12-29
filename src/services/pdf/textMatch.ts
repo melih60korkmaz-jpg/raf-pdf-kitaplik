@@ -6,7 +6,7 @@ export function compact(text: string): { value: string; map: number[] } {
   const map: number[] = [];
   for (let i = 0; i < text.length; i++) {
     const char = text[i];
-    if (/[\s\u00ad-]/.test(char)) continue;
+    if (/[\s\u00ad\u2010\u2011¬-]/.test(char)) continue;
     // Tek tek küçültmek uzunluğu korur, böylece konum eşlemesi bozulmaz.
     value += trLower(char)[0] ?? char;
     map.push(i);
