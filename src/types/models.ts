@@ -79,7 +79,8 @@ export interface Settings {
   themeMode: ThemeMode;
   userName: string;
   dailyGoalMinutes: number;
-  libraryView: 'shelf' | 'grid' | 'list';
+  /** shelf: rafta ön kapaklar, spines: rafta sırtlar. */
+  libraryView: 'shelf' | 'spines' | 'grid' | 'list';
   /** Okuyucu çerçevesinin teması; PDF içeriği ters çevrilmez. */
   readerTheme: 'auto' | 'light' | 'dark' | 'sepia';
   pageMode: 'scroll' | 'paged';

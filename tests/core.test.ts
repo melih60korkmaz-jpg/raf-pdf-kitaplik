@@ -10,7 +10,7 @@ import { DEFAULT_SETTINGS, loadSettings, saveSetting } from '../src/database/rep
 import type { SqlDb } from '../src/database/types.ts';
 import { booksUnder, childFolders, folderNameError, folderPath } from '../src/features/library/folders.ts';
 import { queryBooks } from '../src/features/library/query.ts';
-import { packShelves, spineWidth } from '../src/features/library/shelfLayout.ts';
+import { coverGrid, packShelves, spineWidth } from '../src/features/library/shelfLayout.ts';
 import { continueBook, recentActivities, summarize } from '../src/features/statistics/summary.ts';
 import { importPdf, type BookFiles } from '../src/services/file-import/importPdf.ts';
 import { hasPdfHeader, titleFromFileName } from '../src/services/file-import/pdf.ts';
@@ -421,4 +421,13 @@ test('PDF yazar adı: yalnızca kişi adına benzeyen alınır ve elle girilen k
   assert.equal((await listBooks(db))[0].author, 'Joe Navarro');
   await setCover(db, result.book.id, 10, 'covers/a.jpg', 'Başka Biri');
   assert.equal((await listBooks(db))[0].author, 'Joe Navarro');
+});
+
+test('ön kapaklı raf: telefonda dört eşit sütun ekrana tam sığar', () => {
+  for (const screen of [320, 390, 430, 844, 1024]) {
+    const { columns, width } = coverGrid(screen, 14, 12);
+    assert.ok(columns >= 4 && columns * width + (columns - 1) * 12 <= screen - 28);
+    assert.equal(packShelves(Array(columns + 1).fill(0), () => width, screen - 28, 12).length, 2);
+  }
+  assert.equal(coverGrid(390, 14, 12).columns, 4);
 });

@@ -7,7 +7,7 @@ import { STATUS_LABELS, STATUS_ORDER } from '../../constants/labels';
 import { booksUnder, childFolders, folderNameError, folderPath, folderTree } from '../../features/library/folders';
 import { useLibrary } from '../../features/library/LibraryProvider';
 import { queryBooks, SORT_LABELS, type SortKey, type StatusFilter } from '../../features/library/query';
-import { packShelves } from '../../features/library/shelfLayout';
+import { coverGrid, packShelves } from '../../features/library/shelfLayout';
 import { useSettings } from '../../features/settings/SettingsProvider';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -21,7 +21,7 @@ import { IconButton } from '../common/IconButton';
 import { Text } from '../common/Text';
 import { FolderPicker } from './FolderPicker';
 import { TextDialog } from '../common/TextDialog';
-import { SHELF_GAP, SHELF_PADDING, shelfItemWidth, ShelfRow, type ShelfItem } from './Shelf';
+import { COVER_GAP, COVER_PADDING, CoverShelfRow, SHELF_GAP, SHELF_PADDING, shelfItemWidth, ShelfRow, type ShelfItem } from './Shelf';
 
 const FILTERS: { key: StatusFilter; label: string }[] = [
   { key: 'all', label: 'Tümü' },
@@ -29,9 +29,9 @@ const FILTERS: { key: StatusFilter; label: string }[] = [
   { key: 'favorite', label: 'Favoriler' },
 ];
 
-const VIEWS: Settings['libraryView'][] = ['shelf', 'grid', 'list'];
-const VIEW_ICONS = { shelf: 'library-outline', grid: 'grid-outline', list: 'list' } as const;
-const VIEW_NAMES = { shelf: 'Raf', grid: 'Izgara', list: 'Liste' } as const;
+const VIEWS: Settings['libraryView'][] = ['shelf', 'spines', 'grid', 'list'];
+const VIEW_ICONS = { shelf: 'albums-outline', spines: 'library-outline', grid: 'grid-outline', list: 'list' } as const;
+const VIEW_NAMES = { shelf: 'Raf', spines: 'Sırtlar', grid: 'Izgara', list: 'Liste' } as const;
 
 const reportError = () => Alert.alert('İşlem tamamlanamadı', 'Lütfen tekrar deneyin.');
 const openFolder = (folder: Collection) => router.push({ pathname: '/folder/[folderId]', params: { folderId: folder.id } });
@@ -63,6 +63,7 @@ export function LibraryBrowser({ folderId, initialSearch }: { folderId: string |
 
   const folder = folders.find((f) => f.id === folderId) ?? null;
   const view = settings.libraryView;
+  const wooden = view === 'shelf' || view === 'spines';
 
   // Kökte arama/filtre tüm kitaplığa, klasör içinde o klasör ve altına bakar.
   const searching = search.trim() !== '' || filter !== 'all' || folderFilter !== null;
@@ -128,23 +129,27 @@ export function LibraryBrowser({ folderId, initialSearch }: { folderId: string |
       ],
     );
 
-  const shelfHeight = isTablet ? 184 : 156;
+  const cover = coverGrid(width, COVER_PADDING, COVER_GAP);
+  const shelfHeight = view === 'shelf' ? cover.height : isTablet ? 184 : 156;
   const shelfItems: ShelfItem[] = [
     ...shownFolders.map((f): ShelfItem => ({ kind: 'folder', folder: f, books: booksUnder(folders, books, f.id) })),
     ...visible.map((book): ShelfItem => ({ kind: 'book', book })),
   ];
-  // Klasörlerin sağında boşluk olduğu için genişliğine eklenir.
-  const shelves = packShelves(
-    shelfItems,
-    (item) => shelfItemWidth(item) + (item.kind === 'folder' ? 6 : 0),
-    width - SHELF_PADDING * 2,
-    SHELF_GAP,
-  );
+  const shelves =
+    view === 'shelf'
+      ? packShelves(shelfItems, () => cover.width, width - COVER_PADDING * 2, COVER_GAP)
+      : packShelves(
+          shelfItems,
+          // Klasörlerin sağında boşluk olduğu için genişliğine eklenir.
+          (item) => shelfItemWidth(item) + (item.kind === 'folder' ? 6 : 0),
+          width - SHELF_PADDING * 2,
+          SHELF_GAP,
+        );
   // Ekran boş görünmesin diye altta boş raflar kalır.
   while (shelves.length < Math.ceil(height / (shelfHeight + 42))) shelves.push([]);
 
   const header = (
-    <View style={[styles.header, { paddingHorizontal: view === 'shelf' ? padding : 0, paddingTop: view === 'shelf' ? padding : 0 }]}>
+    <View style={[styles.header, { paddingHorizontal: wooden ? padding : 0, paddingTop: wooden ? padding : 0 }]}>
       <View style={styles.titleRow}>
         <View style={styles.flex}>
           <Text variant="largeTitle" numberOfLines={2}>
@@ -238,7 +243,7 @@ export function LibraryBrowser({ folderId, initialSearch }: { folderId: string |
         </>
       )}
 
-      {view !== 'shelf' &&
+      {!wooden &&
         shownFolders.map((f) => (
           <Pressable
             key={f.id}
@@ -275,14 +280,18 @@ export function LibraryBrowser({ folderId, initialSearch }: { folderId: string |
 
   return (
     <View style={[styles.flex, { backgroundColor: colors.background }]}>
-      {view === 'shelf' ? (
+      {wooden ? (
         <FlatList
-          key="shelf"
+          key={view}
           data={shelves}
           keyExtractor={(_, index) => String(index)}
-          renderItem={({ item }) => (
-            <ShelfRow items={item} height={shelfHeight} selected={selected} onFolder={pressFolder} onBook={press} />
-          )}
+          renderItem={({ item }) =>
+            view === 'shelf' ? (
+              <CoverShelfRow items={item} width={cover.width} height={cover.height} selected={selected} onFolder={pressFolder} onBook={press} />
+            ) : (
+              <ShelfRow items={item} height={shelfHeight} selected={selected} onFolder={pressFolder} onBook={press} />
+            )
+          }
           ListHeaderComponent={header}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="on-drag"

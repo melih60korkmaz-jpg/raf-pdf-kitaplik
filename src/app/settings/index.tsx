@@ -53,6 +53,7 @@ export default function SettingsScreen() {
           <Text variant="heading">Kitaplık görünümü</Text>
           <View style={styles.row}>
             <Chip label="Raf" selected={settings.libraryView === 'shelf'} onPress={() => updateSetting('libraryView', 'shelf')} />
+            <Chip label="Sırtlar" selected={settings.libraryView === 'spines'} onPress={() => updateSetting('libraryView', 'spines')} />
             <Chip label="Izgara" selected={settings.libraryView === 'grid'} onPress={() => updateSetting('libraryView', 'grid')} />
             <Chip label="Liste" selected={settings.libraryView === 'list'} onPress={() => updateSetting('libraryView', 'list')} />
           </View>

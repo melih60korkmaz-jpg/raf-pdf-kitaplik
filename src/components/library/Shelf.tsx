@@ -1,17 +1,18 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Image, ImageBackground, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ImageBackground, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { spineWidth } from '../../features/library/shelfLayout';
-import { fileUri } from '../../services/storage/bookFiles';
 import { useTheme } from '../../theme/ThemeProvider';
 import type { Book, Collection } from '../../types/models';
-import { coverColorFor } from '../book/BookCover';
+import { BookCover, coverColorFor } from '../book/BookCover';
 
 const BACK = require('../../../assets/wood-back.png');
 const PLANK = require('../../../assets/wood-plank.png');
 
 export const SHELF_PADDING = 6;
 export const SHELF_GAP = 1;
+export const COVER_PADDING = 14;
+export const COVER_GAP = 12;
 const FOLDER_WIDTH = 82;
 
 export type ShelfItem = { kind: 'folder'; folder: Collection; books: Book[] } | { kind: 'book'; book: Book };
@@ -89,24 +90,104 @@ export function ShelfRow({ items, height, selected, onFolder, onBook }: Props) {
   );
 }
 
-/** Kitap sırtı: kapak resminin ortasından bir şerit ve üzerinde dikey kitap adı. */
+interface CoverRowProps extends Omit<Props, 'height'> {
+  width: number;
+  height: number;
+}
+
+/** Ön kapakların dizildiği raf: her kitap bütün kapağıyla ve aynı boyda durur. */
+export function CoverShelfRow({ items, width, height, selected, onFolder, onBook }: CoverRowProps) {
+  const { isDark } = useTheme();
+  return (
+    <View>
+      <ImageBackground source={BACK} resizeMode="cover" style={[styles.back, styles.coverRow, { height: height + 26 }]}>
+        <View style={styles.shadow} />
+        {items.map((item) => {
+          const id = item.kind === 'book' ? item.book.id : item.folder.id;
+          const marked = selected?.has(id);
+          return (
+            <Pressable
+              key={id}
+              accessibilityRole="button"
+              accessibilityLabel={
+                item.kind === 'book' ? `${item.book.title}, ${item.book.author}` : `${item.folder.name} klasörü, ${item.books.length} kitap`
+              }
+              accessibilityState={{ selected: marked }}
+              onPress={() => (item.kind === 'book' ? onBook(item.book) : onFolder(item.folder))}
+              style={({ pressed }) => [styles.standing, { width, height }, pressed && styles.pulled]}>
+              {item.kind === 'book' ? (
+                <View style={styles.face}>
+                  <BookCover book={item.book} width={width} />
+                  <View style={styles.hinge} />
+                </View>
+              ) : (
+                <FolderCrate books={item.books} width={width} height={height} />
+              )}
+              {marked && (
+                <View style={styles.selected}>
+                  <Ionicons name="checkmark-circle" size={26} color="#FFF3D6" />
+                </View>
+              )}
+            </Pressable>
+          );
+        })}
+        {isDark && <View style={styles.night} />}
+      </ImageBackground>
+      <ImageBackground source={PLANK} resizeMode="cover" style={[styles.coverRow, styles.plank]}>
+        {items.map((item) => (
+          <View key={item.kind === 'book' ? item.book.id : item.folder.id} style={{ width }}>
+            {item.kind === 'folder' && (
+              <View style={[styles.plate, { maxWidth: width }]}>
+                <Text allowFontScaling={false} numberOfLines={1} style={styles.plateText}>
+                  {item.folder.name}
+                </Text>
+              </View>
+            )}
+          </View>
+        ))}
+        {isDark && <View style={styles.night} />}
+      </ImageBackground>
+    </View>
+  );
+}
+
+/** Klasör: içindeki ilk dört kitabın küçük kapaklarıyla ahşap kutu. */
+function FolderCrate({ books, width, height }: { books: Book[]; width: number; height: number }) {
+  const small = Math.floor((width - 18) / 2);
+  return (
+    <View style={[styles.crate, { width, height }]}>
+      {books.length === 0 ? (
+        <Ionicons name="folder-open-outline" size={28} color="#F1E3C4" />
+      ) : (
+        <View style={styles.crateGrid}>
+          {books.slice(0, 4).map((book) => (
+            <BookCover key={book.id} book={book} width={small} />
+          ))}
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** Kitap sırtı: düz renk ve üzerinde dikey kitap adı. */
 function Spine({ book, width, height }: { book: Book; width: number; height: number }) {
   // Raftaki kitaplar aynı boyda görünmesin diye dosyaya özgü küçük bir fark.
   const variation = (parseInt(book.contentHash.slice(0, 2), 16) || 0) % 5;
   const tall = Math.round(height * (1 - variation * 0.018));
-  const length = tall - 10;
+  const length = tall - 24;
+  // Klasördeki minik sırtlara ad sığmaz.
+  const named = width >= 26;
   return (
     <View style={[styles.spine, { width, height: tall, backgroundColor: coverColorFor(book.contentHash) }]}>
-      {book.coverUri && (
-        <Image source={{ uri: fileUri(book.coverUri) }} resizeMode="cover" style={{ width, height: tall }} />
+      <View style={[styles.rule, { top: 7 }]} />
+      <View style={[styles.rule, { bottom: 7 }]} />
+      {named && (
+        <View style={[styles.spineLabel, { width: length, top: tall / 2 - 13, left: (width - length) / 2 }]}>
+          <Text allowFontScaling={false} numberOfLines={2} style={styles.spineText}>
+            {book.title}
+          </Text>
+        </View>
       )}
-      {book.coverUri && <View style={[styles.titleBand, { width: Math.min(17, width - 10) }]} />}
-      <Text
-        allowFontScaling={false}
-        numberOfLines={1}
-        style={[styles.spineText, { width: length, maxWidth: length, top: tall / 2 - 8, left: (width - length) / 2 }]}>
-        {book.title}
-      </Text>
       <View style={styles.light} />
       <View style={styles.shade} />
     </View>
@@ -137,21 +218,20 @@ function FolderContents({ books, height }: { books: Book[]; height: number }) {
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', paddingHorizontal: SHELF_PADDING, gap: SHELF_GAP },
   back: { alignItems: 'flex-end' },
+  coverRow: { flexDirection: 'row', paddingHorizontal: COVER_PADDING, gap: COVER_GAP },
+  standing: { shadowColor: '#000', shadowOpacity: 0.45, shadowRadius: 5, shadowOffset: { width: 2, height: 3 } },
+  face: { borderRadius: 6, overflow: 'hidden' },
+  hinge: { position: 'absolute', top: 0, bottom: 0, left: 3, width: 1.5, backgroundColor: 'rgba(0,0,0,0.16)' },
+  crate: { alignItems: 'center', justifyContent: 'center', borderRadius: 6, backgroundColor: '#5A3A22', borderWidth: 1, borderColor: '#C9A86A' },
+  crateGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 4, padding: 6, width: '100%', height: '100%', alignContent: 'center' },
   plank: { height: 24 },
   shadow: { position: 'absolute', top: 0, left: 0, right: 0, height: 9, backgroundColor: 'rgba(0,0,0,0.3)' },
   night: { ...StyleSheet.absoluteFill, backgroundColor: 'rgba(0,0,0,0.36)', pointerEvents: 'none' },
   pulled: { transform: [{ translateY: -6 }] },
   spine: { overflow: 'hidden', borderTopLeftRadius: 2, borderTopRightRadius: 2 },
-  titleBand: { position: 'absolute', top: 0, bottom: 0, alignSelf: 'center', backgroundColor: 'rgba(0,0,0,0.5)' },
-  spineText: {
-    position: 'absolute',
-    color: '#FFF6E0',
-    fontSize: 11,
-    lineHeight: 16,
-    fontWeight: '700',
-    textAlign: 'center',
-    transform: [{ rotate: '-90deg' }],
-  },
+  rule: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: 'rgba(241,227,196,0.55)' },
+  spineLabel: { position: 'absolute', height: 26, justifyContent: 'center', transform: [{ rotate: '-90deg' }] },
+  spineText: { color: '#FFF6E0', fontSize: 10.5, lineHeight: 13, fontWeight: '600', textAlign: 'center' },
   light: { position: 'absolute', top: 0, bottom: 0, left: 1, width: 2, backgroundColor: 'rgba(255,255,255,0.28)' },
   shade: { position: 'absolute', top: 0, bottom: 0, right: 0, width: 3, backgroundColor: 'rgba(0,0,0,0.35)' },
   selected: {

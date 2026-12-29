@@ -20,3 +20,11 @@ export function packShelves<T>(items: T[], widthOf: (item: T) => number, rowWidt
   }
   return rows;
 }
+
+/** Ön kapaklı rafta her kitap aynı boydadır; telefonda dört, geniş ekranda daha çok sütun. */
+export function coverGrid(screenWidth: number, padding: number, gap: number) {
+  const inner = screenWidth - padding * 2;
+  const columns = Math.max(4, Math.floor((inner + gap) / (112 + gap)));
+  const width = Math.floor((inner - gap * (columns - 1)) / columns);
+  return { columns, width, height: Math.round(width * 1.45) };
+}
