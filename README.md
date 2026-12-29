@@ -5,7 +5,7 @@ Sunucu, hesap, API anahtarı yoktur.
 
 ## Çalıştırma
 ```bash
-cd pdf-kitaplik
+cd raf-pdf-kitaplik
 npm install
 npx expo start          # QR kodu Expo Go ile okut (farklı ağdaysan --tunnel)
 ```
