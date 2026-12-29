@@ -52,4 +52,4 @@ Dosya 512 KB'lık parçalar hâlinde istenir; yalnızca yakındaki sayfalar (en 
 
 ## TestFlight
 
-Mağaza derlemesi `eas.json` içindeki `production` profilini kullanır (`app.raf.pdfkitaplik`). Derleme numarası her seferinde kendiliğinden artar.
+Mağaza derlemesi `eas.json` içindeki `production` profilini kullanır (`com.meeeellliiihh.raf-pdf-kitaplik`). Derleme numarası her seferinde kendiliğinden artar.
