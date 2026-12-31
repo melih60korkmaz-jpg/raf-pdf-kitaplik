@@ -28,6 +28,7 @@ export function useChapters(bookId: string, pageCount: number) {
 
   return {
     chapters,
+    reload,
     importOutline: (items: OutlineItem[]) => run(repository.importOutline(db, bookId, items)),
     // Bölüm içine eklenen yeni bölüm, içinde bulunduğu bölümle aynı düzeyde başlar.
     add: (title: string, startPage: number) =>

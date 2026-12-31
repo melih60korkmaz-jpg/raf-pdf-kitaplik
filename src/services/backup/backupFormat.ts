@@ -2,6 +2,7 @@
  * Tek dosyalık yedek: "RAFB1\n" + 12 haneli bildirim uzunluğu + JSON bildirim + dosyalar art arda.
  * Zip kitaplığı gerekmez; büyük PDF'ler parça parça kopyalanır.
  */
+import type { DeskRecords } from '../../database/repositories/deskRepository.ts';
 import type { ReadingTheme } from '../pdf/readingTheme.ts';
 import type { Book, Bookmark, Chapter, Collection, Highlight, Note, ReadingSession } from '../../types/models.ts';
 
@@ -19,6 +20,8 @@ export interface Manifest {
   chapters?: Chapter[];
   /** Kitap kimliği → okunan sayfalar. */
   readPages?: Record<string, number[]>;
+  /** Özet, alıntı, kelime ve değerlendirmeler. */
+  desk?: { [K in keyof DeskRecords]?: DeskRecords[K][] };
   files: { path: string; size: number }[];
 }
 

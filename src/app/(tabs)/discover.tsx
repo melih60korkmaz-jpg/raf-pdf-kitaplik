@@ -17,6 +17,12 @@ import { spacing } from '../../theme/tokens';
 import type { Book } from '../../types/models';
 import { trCompare } from '../../utils/turkish';
 
+/** Bütün kitaplardan toplanan kayıtlar. */
+const COLLECTIONS = [
+  { title: 'Alıntılarım', icon: 'chatbox-ellipses-outline', href: '/quotes' },
+  { title: 'Kelime defterim', icon: 'language-outline', href: '/words' },
+] as const;
+
 /** Keşfet internet kullanmaz: kendi kitaplığındaki unutulan kitapları öne çıkarır. */
 export default function Discover() {
   const { books } = useLibrary();
@@ -55,6 +61,15 @@ export default function Discover() {
               onNext={waiting.length > 1 ? () => setPick((value) => value + 1) : undefined}
             />
           )}
+          <Card style={styles.collections}>
+            {COLLECTIONS.map(({ title, icon, href }) => (
+              <Pressable key={title} accessibilityRole="button" onPress={() => router.push(href)} style={styles.author}>
+                <Ionicons name={icon} size={20} color={colors.accent} />
+                <Text style={styles.flex}>{title}</Text>
+                <Ionicons name="chevron-forward" size={16} color={colors.textSecondary} />
+              </Pressable>
+            ))}
+          </Card>
           {shelves.map((shelf) => (
             <View key={shelf.title} style={styles.section}>
               <Text variant="title">{shelf.title}</Text>
@@ -126,6 +141,7 @@ const styles = StyleSheet.create({
   flex: { flex: 1 },
   section: { gap: spacing.md },
   shelf: { gap: spacing.md },
+  collections: { paddingVertical: spacing.xs },
   author: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm, minHeight: 44 },
   suggestion: { gap: spacing.md },
   suggestionBody: { flexDirection: 'row', gap: spacing.lg, alignItems: 'center' },

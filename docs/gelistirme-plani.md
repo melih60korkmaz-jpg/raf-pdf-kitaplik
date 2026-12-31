@@ -11,11 +11,13 @@ Her aşama test edilip yayınlandıktan sonra sıradakine geçilir. Var olan iş
 | Bölümler | Yalnızca PDF'in içindekiler listesi; kayıt yoktu | `chapters` ve `read_pages` tabloları, ekleme/düzenleme/silme, bölüm ilerlemesi |
 | Sayfa düzeni | Tek, çift, dikey, sığdırma vardı ama dağınıktı | Tek seçimde toplandı; çift sayfada eşit genişlik, yakınlaştırma odağı ve yatay yerleşim düzeltildi |
 
-## Aşama 2 — Kitap Masası
+## Aşama 2 — Kitap Masası (tamamlandı)
 
-- Var: yer imi, not (başlıksız), vurgu, bunları listeleyip sayfaya gitme.
-- Eksik: özet, not başlığı/rengi/bölümü/araması, alıntı koleksiyonu, değerlendirme, kelime defteri, masa ekranı.
-- Not bölümü saklanmaz, sayfadan hesaplanır: bölümler sonradan değişince de doğru kalır.
+- `desk/[bookId]`: özet, not, alıntı, bölüm, kelime, okuma günlüğü, değerlendirme, yer imi, vurgu. Kitap detayından ve okuyucu menüsünden açılır.
+- Okuyucuda seçilen metin alıntı, kelime (geçtiği cümleyle) veya not olur. Bütün kitapların alıntı ve kelimeleri Keşfet'tedir.
+- Bölüm adı saklanmaz, sayfadan hesaplanır. Kitap başına tek değerlendirme vardır; bitirme tarihi kitabın kendi kaydındadır.
+- Özet dışa aktarma .txt'dir; Markdown, JSON ve PDF Aşama 5'te bütün kayıtlar için eklenecek.
+- Veritabanı: 6. geçiş (`summaries`, `quotes`, `vocabulary`, `book_reviews`; `notes` için başlık ve renk). Yedeğe dahildir, eski yedekler açılır.
 
 ## Aşama 3 — Kitaplık
 

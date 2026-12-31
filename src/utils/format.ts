@@ -19,6 +19,11 @@ export function formatDate(timestamp: number): string {
   return `${date.getDate()} ${MONTHS[date.getMonth()]} ${date.getFullYear()}`;
 }
 
+export function formatTime(timestamp: number): string {
+  const date = new Date(timestamp);
+  return [date.getHours(), date.getMinutes()].map((n) => String(n).padStart(2, '0')).join(':');
+}
+
 export function greetingFor(date: Date): string {
   const hour = date.getHours();
   if (hour >= 5 && hour < 12) return 'Günaydın';

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Alert, Pressable, StyleSheet, View } from 'react-native';
 
 import type { MarksStore } from '../../features/bookmarks/useMarks';
+import { HIGHLIGHT_COLORS } from '../../constants/colors';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, spacing } from '../../theme/tokens';
 import { formatDate } from '../../utils/format';
@@ -9,8 +10,7 @@ import { Chip } from '../common/Chip';
 import { IconButton } from '../common/IconButton';
 import { Text } from '../common/Text';
 import { TextDialog } from '../common/TextDialog';
-
-export const HIGHLIGHT_COLORS = { yellow: '#FFDD33', green: '#74D680', blue: '#6EB4FF', pink: '#FF80B4' } as const;
+import { NoteForm } from '../desk/forms';
 
 export type MarkTab = 'bookmarks' | 'notes' | 'highlights';
 
@@ -22,15 +22,23 @@ interface Item {
   color?: string;
 }
 
+interface Props {
+  store: MarksStore;
+  onOpenPage: (page: number) => void;
+  pageCount: number | null;
+  /** Verilirse sekmeler gizlenir, yalnızca bu tür gösterilir. */
+  only?: MarkTab;
+}
+
 /** Yer imleri, notlar ve vurgular; dokununca ilgili sayfaya gider. */
-export function MarksList({ store, onOpenPage }: { store: MarksStore; onOpenPage: (page: number) => void }) {
+export function MarksList({ store, onOpenPage, pageCount, only }: Props) {
   const { colors } = useTheme();
-  const [tab, setTab] = useState<MarkTab>('bookmarks');
+  const [tab, setTab] = useState<MarkTab>(only ?? 'bookmarks');
   const [editing, setEditing] = useState<Item | null>(null);
 
   const items: Record<MarkTab, Item[]> = {
     bookmarks: store.bookmarks.map((b) => ({ id: b.id, page: b.pageNumber, title: b.title, detail: formatDate(b.createdAt) })),
-    notes: store.notes.map((n) => ({ id: n.id, page: n.pageNumber, title: n.content, detail: n.selectedText ? `“${n.selectedText}”` : formatDate(n.updatedAt) })),
+    notes: store.notes.map((n) => ({ id: n.id, page: n.pageNumber, title: n.title || n.content, color: n.color ? HIGHLIGHT_COLORS[n.color] : undefined, detail: n.selectedText ? `“${n.selectedText}”` : formatDate(n.updatedAt) })),
     highlights: store.highlights.map((h) => ({ id: h.id, page: h.pageNumber, title: h.selectedText, detail: formatDate(h.createdAt), color: HIGHLIGHT_COLORS[h.color] })),
   };
   const kind = ({ bookmarks: 'bookmark', notes: 'note', highlights: 'highlight' } as const)[tab];
@@ -43,11 +51,11 @@ export function MarksList({ store, onOpenPage }: { store: MarksStore; onOpenPage
 
   return (
     <View style={styles.container}>
-      <View style={styles.tabs}>
+      {!only && <View style={styles.tabs}>
         <Chip label={`Yer imleri ${items.bookmarks.length}`} selected={tab === 'bookmarks'} onPress={() => setTab('bookmarks')} />
         <Chip label={`Notlar ${items.notes.length}`} selected={tab === 'notes'} onPress={() => setTab('notes')} />
         <Chip label={`Vurgular ${items.highlights.length}`} selected={tab === 'highlights'} onPress={() => setTab('highlights')} />
-      </View>
+      </View>}
       {items[tab].length === 0 && (
         <Text tone="secondary" style={styles.empty}>
           {tab === 'bookmarks' ? 'Henüz yer imi yok.' : tab === 'notes' ? 'Henüz not yok.' : 'Henüz vurgu yok. Okurken metni basılı tutup seç.'}
@@ -71,14 +79,22 @@ export function MarksList({ store, onOpenPage }: { store: MarksStore; onOpenPage
           <IconButton icon="trash-outline" label="Sil" onPress={() => confirmRemove(item)} />
         </View>
       ))}
-      {editing && (
+      {editing && tab === 'bookmarks' && (
         <TextDialog
-          title={tab === 'notes' ? 'Notu düzenle' : 'Yer imi adı'}
-          label={tab === 'notes' ? 'Not' : 'Ad'}
+          title="Yer imi adı"
+          label="Ad"
           initialValue={editing.title}
-          multiline={tab === 'notes'}
-          maxLength={tab === 'notes' ? 4000 : 60}
-          onSubmit={(value) => (tab === 'notes' ? store.updateNote(editing.id, value) : store.renameBookmark(editing.id, value))}
+          maxLength={60}
+          onSubmit={(value) => store.renameBookmark(editing.id, value)}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {editing && tab === 'notes' && (
+        <NoteForm
+          note={store.notes.find((n) => n.id === editing.id)}
+          page={editing.page}
+          pageCount={pageCount}
+          onSave={(note) => store.updateNote(editing.id, note)}
           onClose={() => setEditing(null)}
         />
       )}

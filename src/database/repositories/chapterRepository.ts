@@ -2,11 +2,12 @@ import type { Chapter } from '../../types/models.ts';
 import { createId } from '../../utils/format.ts';
 import type { SqlDb } from '../types.ts';
 
-export async function listChapters(db: SqlDb, bookId: string): Promise<Chapter[]> {
+/** `bookId` null ise bütün kitapların bölümleri. */
+export async function listChapters(db: SqlDb, bookId: string | null): Promise<Chapter[]> {
   return db.getAllAsync<Chapter>(
     `SELECT id, book_id AS bookId, title, start_page AS startPage, depth, sort_order AS sortOrder, created_at AS createdAt
-     FROM chapters WHERE book_id = ? ORDER BY start_page, depth, sort_order`,
-    [bookId],
+     FROM chapters WHERE ? IS NULL OR book_id = ? ORDER BY start_page, depth, sort_order`,
+    [bookId, bookId],
   );
 }
 

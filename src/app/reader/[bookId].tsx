@@ -7,6 +7,7 @@ import { ActivityIndicator, Alert, AppState, BackHandler, Pressable, ScrollView,
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '../../components/common/Button';
+import { Chip } from '../../components/common/Chip';
 import { EmptyState } from '../../components/common/EmptyState';
 import { IconButton } from '../../components/common/IconButton';
 import { Sheet } from '../../components/common/Sheet';
@@ -14,7 +15,11 @@ import { Text } from '../../components/common/Text';
 import { TextDialog } from '../../components/common/TextDialog';
 import { AudioBar } from '../../components/reader/AudioBar';
 import { ChaptersPanel } from '../../components/reader/ChaptersPanel';
-import { HIGHLIGHT_COLORS, MarksList } from '../../components/reader/MarksList';
+import { NoteForm, QuoteForm, WordForm } from '../../components/desk/forms';
+import { COLOR_NAMES, COLORS, HIGHLIGHT_COLORS } from '../../constants/colors';
+import { cleanWord, exampleSentence, wordCategories } from '../../features/desk/desk';
+import { reportError, useAddRecord, useRecords } from '../../features/desk/useRecords';
+import { MarksList } from '../../components/reader/MarksList';
 import { ReaderFooter } from '../../components/reader/ReaderFooter';
 import { ReadingThemePanel } from '../../components/reader/ReadingThemePanel';
 import { ReaderSettingsScroll } from '../../components/reader/ReaderSettingsSheet';
@@ -39,7 +44,7 @@ import { radius, spacing } from '../../theme/tokens';
 import type { Book, HighlightColor } from '../../types/models';
 
 export default function ReaderRoute() {
-  const { bookId, page } = useLocalSearchParams<{ bookId: string; page?: string }>();
+  const { bookId, page, visit } = useLocalSearchParams<{ bookId: string; page?: string; visit?: string }>();
   const book = useLibrary().books.find((b) => b.id === bookId);
   if (!book || !bookFileExists(book.filePath)) {
     return (
@@ -49,13 +54,15 @@ export default function ReaderRoute() {
       </SafeAreaView>
     );
   }
-  return <Reader key={book.id} book={book} startPage={Number(page) || book.lastReadPage} />;
+  return <Reader key={book.id} book={book} startPage={Number(page) || book.lastReadPage} visit={visit} />;
 }
 
 type Panel = 'menu' | 'contents' | 'marks' | 'search' | 'settings' | 'themes' | null;
 type Selection = Extract<EngineMessage, { type: 'selection' }>;
 
-function Reader({ book, startPage }: { book: Book; startPage: number }) {
+/** `visit`: Kitap Masası'ndan dönüldüğünde değişir ve `startPage`e gidilir. */
+function Reader({ book, startPage: target, visit }: { book: Book; startPage: number; visit?: string }) {
+  const [startPage] = useState(target);
   const { settings } = useSettings();
   const { isDark, colors } = useTheme();
   const { savePosition, update, themes } = useLibrary();
@@ -72,7 +79,11 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
   // Odaklanma: sayfa tam ekranı kaplar, araç çubukları yalnızca dokununca üstüne gelir ve sayfayı oynatmaz.
   const [focus, setFocus] = useState(false);
   // Uzağa atlanınca kalınan yere tek dokunuşla dönülür.
-  const [jump, setJump] = useState<{ from: number; to: number } | null>(null);
+  const [jump, setJump] = useState<{ from: number; to: number } | null>(() =>
+    book.lastOpenedAt && startPage !== book.lastReadPage ? { from: book.lastReadPage, to: startPage } : null,
+  );
+  // Bir nota veya alıntıya bakmak için açıldıysa, okumaya oradan devam edilene kadar kalınan yer korunur.
+  const peeking = useRef(jump !== null);
   const [barHeight, setBarHeight] = useState(0);
   const insets = useSafeAreaInsets();
   const [panel, setPanel] = useState<Panel>(null);
@@ -86,7 +97,9 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
   const passwordAsked = useRef(0);
   // Sayfa → metin katmanı var mı; mesajlar konumdan önce gelebileceği için sayfa başına tutulur.
   const [textPages, setTextPages] = useState<Record<number, boolean>>({});
-  const [dialog, setDialog] = useState<'jump' | 'note' | 'bookmark' | null>(null);
+  // Formdaki metin, form açılırken seçili olandır; yazarken PDF'teki seçim kaybolsa da form etkilenmez.
+  const [picked, setPicked] = useState<Selection | null>(null);
+  const [dialog, setDialog] = useState<'jump' | 'note' | 'bookmark' | 'quote' | 'word' | null>(null);
 
   const feedback = usePageFeedback();
   const dims = useWindowDimensions();
@@ -182,6 +195,8 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
     if (position) save.current(book.id, position.page, position.progress, position.zoom).catch(() => {});
   }, [book.id]);
   const remember = (next: number, zoom: number, count = pageCount) => {
+    if (peeking.current && Math.abs(next - startPage) <= 1) return;
+    peeking.current = false;
     const last = spreadPages(spreadStart(next, twoUp), twoUp, count).at(-1) ?? next;
     pending.current = { page: next, progress: count ? last / count : 0, zoom };
     clearTimeout(timer.current);
@@ -265,6 +280,7 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
         break;
       case 'page-text':
         speech.controller.provide(message.page, pageSentences(message.page, message.pages));
+        if (wordPage.current === message.page) openWord(pageSentences(message.page, message.pages).map((s) => s.mark));
         break;
       case 'error':
         // Açıldıktan sonraki tek sayfalık hata okumayı kesmez.
@@ -278,6 +294,32 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
     touch(next);
     if (Math.abs(next - page) > 2) setJump({ from: jump?.from ?? page, to: next });
     call('goTo', next);
+  };
+
+  useEffect(() => {
+    if (!visit || !opened) return;
+    goTo(target);
+    // Dönüş yeri, masaya gidilirken okunan sayfadır; daha önceki atlamaların başlangıcı değil.
+    if (Math.abs(target - page) > 2) setJump({ from: page, to: target });
+  }, [visit]);
+
+  const addRecord = useAddRecord();
+  const words = useRecords('words', null);
+  // Kelime seçilince sayfanın cümleleri istenir; geçtiği cümle örnek olarak forma yazılır.
+  const wordPage = useRef<number | null>(null);
+  const [example, setExample] = useState('');
+  const word = cleanWord(selection?.text ?? '');
+  const openWord = (sentences: string[]) => {
+    wordPage.current = null;
+    setExample(exampleSentence(sentences, cleanWord(picked?.text ?? word)));
+    setDialog('word');
+  };
+  const askWord = () => {
+    if (!selection) return;
+    setPicked(selection);
+    wordPage.current = selection.page;
+    call('pageText', selection.page);
+    setTimeout(() => wordPage.current !== null && openWord([]), 1500);
   };
 
   const startSearch = (query: string) => {
@@ -336,7 +378,8 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
   const menu: [keyof typeof Ionicons.glyphMap, string, () => void][] = [
     ['list-outline', 'Bölümler', () => setPanel('contents')],
     ['bookmarks-outline', 'Yer imleri, notlar, vurgular', () => setPanel('marks')],
-    ['create-outline', 'Bu sayfaya not ekle', () => { setPanel(null); setDialog('note'); }],
+    ['file-tray-full-outline', 'Kitap Masası', () => { setPanel(null); router.push({ pathname: '/desk/[bookId]', params: { bookId: book.id, inReader: '1' } }); }],
+    ['create-outline', 'Bu sayfaya not ekle', () => { setPanel(null); setPicked(null); setDialog('note'); }],
     ['volume-high-outline', 'Sesli oku', () => { setPanel(null); setAudio(true); speech.controller.start(page); }],
     ['color-palette-outline', 'Okuma modları', () => setPanel('themes')],
     ['settings-outline', 'Okuma ayarları', () => setPanel('settings')],
@@ -419,18 +462,24 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
 
       <View onLayout={(e) => setBarHeight(e.nativeEvent.layout.height)} style={focus && [styles.overBottom, { backgroundColor: colors.card, paddingBottom: chrome ? insets.bottom : 0 }]}>
       {selection && (
-        <View style={[bar, styles.selection]}>
-          {(Object.keys(HIGHLIGHT_COLORS) as HighlightColor[]).map((color) => (
-            <Pressable
-              key={color}
-              accessibilityRole="button"
-              accessibilityLabel={`${{ yellow: 'Sarı', green: 'Yeşil', blue: 'Mavi', pink: 'Pembe' }[color]} ile vurgula`}
-              onPress={() => highlight(color)}
-              style={[styles.color, { backgroundColor: HIGHLIGHT_COLORS[color] }]}
-            />
-          ))}
-          <IconButton icon="create-outline" label="Seçime not ekle" onPress={() => setDialog('note')} />
-          <IconButton icon="close" label="Seçimi kapat" onPress={clearSelection} />
+        <View style={[bar, styles.selection, dims.height >= 500 && styles.wrap]}>
+          <View style={styles.selectionRow}>
+            {COLORS.map((color) => (
+              <Pressable
+                key={color}
+                accessibilityRole="button"
+                accessibilityLabel={`${COLOR_NAMES[color]} ile vurgula`}
+                onPress={() => highlight(color)}
+                style={[styles.color, { backgroundColor: HIGHLIGHT_COLORS[color] }]}
+              />
+            ))}
+            <IconButton icon="close" label="Seçimi kapat" onPress={clearSelection} />
+          </View>
+          <View style={styles.selectionRow}>
+            <Chip label="Alıntı" selected={false} onPress={() => { setPicked(selection); setDialog('quote'); }} />
+            {!!word && word.split(' ').length <= 3 && <Chip label="Kelime" selected={false} onPress={askWord} />}
+            <Chip label="Not" selected={false} onPress={() => { setPicked(selection); setDialog('note'); }} />
+          </View>
         </View>
       )}
 
@@ -530,6 +579,7 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
           <ScrollView>
             <MarksList
               store={marks}
+              pageCount={pageCount}
               onOpenPage={(target) => {
                 setPanel(null);
                 goTo(target);
@@ -579,13 +629,37 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
         />
       )}
       {dialog === 'note' && (
-        <TextDialog
-          title={`Not · sayfa ${selection?.page ?? page}`}
-          label="Not"
-          multiline
-          maxLength={4000}
-          onSubmit={(value) => {
-            marks.addNote(selection?.page ?? page, value, selection?.text ?? null);
+        <NoteForm
+          page={picked?.page ?? page}
+          pageCount={pageCount}
+          onSave={(note) => {
+            marks.addNote(note, picked?.text ?? null);
+            clearSelection();
+          }}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'quote' && picked && (
+        <QuoteForm
+          page={picked.page}
+          text={picked.text}
+          pageCount={pageCount}
+          onSave={(quote) => {
+            addRecord('quotes', book.id, quote).catch(reportError);
+            clearSelection();
+          }}
+          onClose={() => setDialog(null)}
+        />
+      )}
+      {dialog === 'word' && picked && (
+        <WordForm
+          page={picked.page}
+          word={cleanWord(picked.text)}
+          example={example}
+          categories={wordCategories(words.items ?? [])}
+          pageCount={pageCount}
+          onSave={(entry) => {
+            words.add(book.id, entry);
             clearSelection();
           }}
           onClose={() => setDialog(null)}
@@ -619,6 +693,8 @@ const styles = StyleSheet.create({
   overBottom: { position: 'absolute', bottom: 0, left: 0, right: 0, zIndex: 2 },
   title: { flex: 1, marginHorizontal: spacing.xs },
   selection: { justifyContent: 'space-around', minHeight: 52, borderTopWidth: StyleSheet.hairlineWidth },
+  wrap: { flexDirection: 'column', alignItems: 'stretch', paddingVertical: spacing.sm, gap: spacing.sm },
+  selectionRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-evenly', gap: spacing.md },
   color: { width: 32, height: 32, borderRadius: 16 },
   closeAudio: { alignItems: 'center', paddingBottom: spacing.sm },
   menuRow: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 50, borderBottomWidth: StyleSheet.hairlineWidth },

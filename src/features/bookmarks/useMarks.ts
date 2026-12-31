@@ -40,9 +40,8 @@ export function useMarks(bookId: string) {
     reload,
     addBookmark: (page: number, title: string) => run(marks.addBookmark(db, bookId, page, title)),
     renameBookmark: (id: string, title: string) => run(marks.renameBookmark(db, id, title)),
-    addNote: (page: number, content: string, selected: string | null) =>
-      run(marks.addNote(db, bookId, page, content, selected)),
-    updateNote: (id: string, content: string) => run(marks.updateNote(db, id, content)),
+    addNote: (note: marks.NoteInput, selectedText: string | null) => run(marks.addNote(db, bookId, { ...note, selectedText })),
+    updateNote: (id: string, note: marks.NoteInput) => run(marks.updateNote(db, id, note)),
     addHighlight: (page: number, text: string, color: Highlight['color'], position: string) =>
       run(marks.addHighlight(db, bookId, page, text, color, position)),
     remove: (kind: marks.MarkKind, id: string) => run(marks.deleteMark(db, kind, id)),

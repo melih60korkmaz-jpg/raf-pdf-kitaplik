@@ -22,30 +22,28 @@ export async function renameBookmark(db: SqlDb, id: string, title: string): Prom
 
 export async function listNotes(db: SqlDb, bookId: string): Promise<Note[]> {
   return db.getAllAsync<Note>(
-    `SELECT id, book_id AS bookId, page_number AS pageNumber, content, selected_text AS selectedText,
+    `SELECT id, book_id AS bookId, page_number AS pageNumber, title, content, color, selected_text AS selectedText,
        created_at AS createdAt, updated_at AS updatedAt
      FROM notes WHERE book_id = ? ORDER BY page_number, created_at`,
     [bookId],
   );
 }
 
-export async function addNote(
-  db: SqlDb,
-  bookId: string,
-  page: number,
-  content: string,
-  selectedText: string | null,
-): Promise<void> {
+export type NoteInput = Pick<Note, 'pageNumber' | 'title' | 'content' | 'color'>;
+
+export async function addNote(db: SqlDb, bookId: string, note: NoteInput & Pick<Note, 'selectedText'>): Promise<void> {
   const now = Date.now();
   await db.runAsync(
-    `INSERT INTO notes (id, book_id, page_number, content, selected_text, created_at, updated_at)
-     VALUES (?,?,?,?,?,?,?)`,
-    [createId(), bookId, page, content, selectedText, now, now],
+    `INSERT INTO notes (id, book_id, page_number, title, content, color, selected_text, created_at, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?)`,
+    [createId(), bookId, note.pageNumber, note.title, note.content, note.color, note.selectedText, now, now],
   );
 }
 
-export async function updateNote(db: SqlDb, id: string, content: string): Promise<void> {
-  await db.runAsync('UPDATE notes SET content = ?, updated_at = ? WHERE id = ?', [content, Date.now(), id]);
+export async function updateNote(db: SqlDb, id: string, note: NoteInput): Promise<void> {
+  await db.runAsync('UPDATE notes SET page_number = ?, title = ?, content = ?, color = ?, updated_at = ? WHERE id = ?', [
+    note.pageNumber, note.title, note.content, note.color, Date.now(), id,
+  ]);
 }
 
 export async function listHighlights(db: SqlDb, bookId: string): Promise<Highlight[]> {

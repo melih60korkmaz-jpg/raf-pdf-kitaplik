@@ -52,7 +52,9 @@ export interface Note {
   id: string;
   bookId: string;
   pageNumber: number;
+  title: string;
   content: string;
+  color: HighlightColor | null;
   selectedText: string | null;
   createdAt: number;
   updatedAt: number;
@@ -69,6 +71,57 @@ export interface Highlight {
   /** Sayfaya göre normalize edilmiş dikdörtgenler (JSON). */
   position: string;
   createdAt: number;
+}
+
+export interface Summary {
+  id: string;
+  bookId: string;
+  title: string;
+  content: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Bölüm saklanmaz, sayfadan hesaplanır; bölümler sonradan değişse de doğru kalır. */
+export interface Quote {
+  id: string;
+  bookId: string;
+  pageNumber: number;
+  text: string;
+  comment: string;
+  color: HighlightColor | null;
+  isFavorite: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface Word {
+  id: string;
+  bookId: string;
+  pageNumber: number;
+  word: string;
+  meaning: string;
+  example: string;
+  comment: string;
+  category: string;
+  isFavorite: boolean;
+  createdAt: number;
+  updatedAt: number;
+}
+
+/** Kitap başına bir tane; bitirme tarihi kitabın kendi kaydındadır. */
+export interface BookReview {
+  id: string;
+  bookId: string;
+  /** 0: henüz puan verilmedi, 1–5. */
+  rating: number;
+  comment: string;
+  strengths: string;
+  weaknesses: string;
+  favoriteChapter: string;
+  reread: 'yes' | 'maybe' | 'no' | null;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface ReadingSession {

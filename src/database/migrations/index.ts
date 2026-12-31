@@ -121,6 +121,58 @@ const MIGRATIONS: string[] = [
     FROM books JOIN numbers ON numbers.page <= books.last_read_page
     WHERE books.last_opened_at IS NOT NULL;
   `,
+  // 6: Kitap Masası; not başlığı ve rengi, özet, alıntı, kelime ve değerlendirme.
+  `
+  ALTER TABLE notes ADD COLUMN title TEXT NOT NULL DEFAULT '';
+  ALTER TABLE notes ADD COLUMN color TEXT;
+  CREATE TABLE summaries (
+    id TEXT PRIMARY KEY NOT NULL,
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    title TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE quotes (
+    id TEXT PRIMARY KEY NOT NULL,
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    page_number INTEGER NOT NULL,
+    text TEXT NOT NULL,
+    personal_comment TEXT NOT NULL DEFAULT '',
+    color TEXT,
+    is_favorite INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE vocabulary (
+    id TEXT PRIMARY KEY NOT NULL,
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    page_number INTEGER NOT NULL,
+    word TEXT NOT NULL,
+    meaning TEXT NOT NULL DEFAULT '',
+    example TEXT NOT NULL DEFAULT '',
+    personal_comment TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT '',
+    is_favorite INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE TABLE book_reviews (
+    id TEXT PRIMARY KEY NOT NULL,
+    book_id TEXT NOT NULL UNIQUE REFERENCES books(id) ON DELETE CASCADE,
+    rating INTEGER NOT NULL DEFAULT 0 CHECK (rating BETWEEN 0 AND 5),
+    comment TEXT NOT NULL DEFAULT '',
+    strengths TEXT NOT NULL DEFAULT '',
+    weaknesses TEXT NOT NULL DEFAULT '',
+    favorite_chapter TEXT NOT NULL DEFAULT '',
+    reread TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_summaries_book ON summaries(book_id);
+  CREATE INDEX idx_quotes_book ON quotes(book_id);
+  CREATE INDEX idx_vocabulary_book ON vocabulary(book_id);
+  `,
 ];
 
 export async function migrate(db: SqlDb): Promise<void> {

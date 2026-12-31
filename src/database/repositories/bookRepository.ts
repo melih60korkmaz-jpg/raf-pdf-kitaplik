@@ -78,6 +78,8 @@ export interface BookChanges {
   title?: string;
   author?: string;
   readingStatus?: ReadingStatus;
+  /** Yalnızca `readingStatus: 'completed'` ile birlikte; verilmezse şimdi. */
+  completedAt?: number;
   isFavorite?: boolean;
   readingTheme?: string | null;
 }
@@ -95,7 +97,7 @@ export async function updateBook(db: SqlDb, id: string, changes: BookChanges, no
   if (changes.isFavorite !== undefined) set('is_favorite', changes.isFavorite ? 1 : 0);
   if (changes.readingStatus !== undefined) {
     set('reading_status', changes.readingStatus);
-    set('completed_at', changes.readingStatus === 'completed' ? now : null);
+    set('completed_at', changes.readingStatus === 'completed' ? (changes.completedAt ?? now) : null);
   }
   if (sets.length === 0) return;
   await db.runAsync(`UPDATE books SET ${sets.join(', ')} WHERE id = ?`, [...params, id]);

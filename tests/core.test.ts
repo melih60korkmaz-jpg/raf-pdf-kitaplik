@@ -10,6 +10,8 @@ import { DEFAULT_SETTINGS, loadSettings, saveSetting } from '../src/database/rep
 import { addChapter, deleteChapter, importOutline, listChapters, listReadPages, markPagesRead, updateChapter } from '../src/database/repositories/chapterRepository.ts';
 import { chapterAt, chapterProgress } from '../src/features/chapters/chapters.ts';
 import { pageFraction, percent, scrubSpeed } from '../src/features/pdf-reader/scrub.ts';
+import { deleteRecord, deskCounts, listRecords, saveRecord } from '../src/database/repositories/deskRepository.ts';
+import { cleanWord, exampleSentence, filterWords, parseDate, searchNotes, searchQuotes, shortDate, summariesText, wordCategories } from '../src/features/desk/desk.ts';
 import { deleteTheme, listThemes, saveTheme } from '../src/database/repositories/themeRepository.ts';
 import type { SqlDb } from '../src/database/types.ts';
 import { analyzePage, type Quad } from '../src/services/pdf/pageAnalysis.ts';
@@ -354,10 +356,10 @@ test('yer imi, not, vurgu, konum ve yedekten geri yükleme', async () => {
   assert.ok(result.status === 'added');
   const { id, filePath } = result.book;
   await addBookmark(db, id, 3, 'Başlangıç');
-  await addNote(db, id, 4, 'not', 'seçim');
+  await addNote(db, id, { pageNumber: 4, title: '', content: 'not', color: null, selectedText: 'seçim' });
   await addHighlight(db, id, 5, 'metin', 'pink', '[]');
   const [note] = await listNotes(db, id);
-  await updateNote(db, note.id, 'yeni');
+  await updateNote(db, note.id, { pageNumber: 4, title: 'Başlık', content: 'yeni', color: 'blue' });
   await savePosition(db, id, 7, 0.5, 1.5, 99);
   await insertSession(db, { id: 's', bookId: id, startedAt: 1, endedAt: 2, duration: 30, pagesRead: 1 });
   const [book] = await listBooks(db);
@@ -482,7 +484,7 @@ test('eski okuma teması ayarı yeni temaya taşınır', async () => {
   const raw = new DatabaseSync(':memory:');
   const db = openDb(raw);
   await migrate(db);
-  raw.exec("DROP TABLE chapters; DROP TABLE read_pages; ALTER TABLE books DROP COLUMN chapters_imported; DROP TABLE custom_themes; ALTER TABLE books DROP COLUMN reading_theme; DELETE FROM settings; INSERT INTO settings VALUES ('readerTheme', '\"sepia\"'); PRAGMA user_version = 3;");
+  raw.exec("DROP TABLE summaries; DROP TABLE quotes; DROP TABLE vocabulary; DROP TABLE book_reviews; ALTER TABLE notes DROP COLUMN title; ALTER TABLE notes DROP COLUMN color; DROP TABLE chapters; DROP TABLE read_pages; ALTER TABLE books DROP COLUMN chapters_imported; DROP TABLE custom_themes; ALTER TABLE books DROP COLUMN reading_theme; DELETE FROM settings; INSERT INTO settings VALUES ('readerTheme', '\"sepia\"'); PRAGMA user_version = 3;");
   await migrate(db);
   assert.equal((await loadSettings(db)).readingTheme, 'warm-paper');
 });
@@ -578,8 +580,8 @@ test('önceki sürümden geçişte veriler korunur, kalınan sayfaya kadarı oku
   const [a, b] = [await importPdf(db, files, { uri: 'a', name: 'a.pdf' }), await importPdf(db, files, { uri: 'b', name: 'b.pdf' })];
   assert.ok(a.status === 'added' && b.status === 'added');
   await savePosition(db, a.book.id, 7, 0.5, 1);
-  await addNote(db, a.book.id, 3, 'notum', null);
-  raw.exec('DROP TABLE chapters; DROP TABLE read_pages; ALTER TABLE books DROP COLUMN chapters_imported; PRAGMA user_version = 4;');
+  await addNote(db, a.book.id, { pageNumber: 3, title: '', content: 'notum', color: null, selectedText: null });
+  raw.exec('DROP TABLE summaries; DROP TABLE quotes; DROP TABLE vocabulary; DROP TABLE book_reviews; ALTER TABLE notes DROP COLUMN title; ALTER TABLE notes DROP COLUMN color; DROP TABLE chapters; DROP TABLE read_pages; ALTER TABLE books DROP COLUMN chapters_imported; PRAGMA user_version = 4;');
   await migrate(db);
   assert.deepEqual(await listReadPages(db, a.book.id), [1, 2, 3, 4, 5, 6, 7]);
   assert.deepEqual(await listReadPages(db, b.book.id), []);
@@ -591,4 +593,72 @@ test('sayfa kaydırıcısı ve yüzde yazımı', () => {
   assert.deepEqual([pageFraction(1, 450), pageFraction(450, 450), pageFraction(1, 1)], [0, 1, 1]);
   assert.deepEqual([0, 80, 150, 400].map(scrubSpeed), [1, 0.5, 0.2, 0.08]);
   assert.deepEqual([0, 0.001, 0.42, 0.999, 1].map(percent), ['%0', '%1', '%42', '%99', '%100']);
+});
+
+test('Kitap Masası kayıtları: ekleme, güncelleme, kitap ayrımı, yedek ve silme', async () => {
+  const db = await freshDb();
+  const files = memoryFiles({ a: PDF, b: `${PDF}2` }).files;
+  const [a, b] = [await importPdf(db, files, { uri: 'a', name: 'a.pdf' }), await importPdf(db, files, { uri: 'b', name: 'b.pdf' })];
+  assert.ok(a.status === 'added' && b.status === 'added');
+  const [A, B] = [a.book.id, b.book.id];
+  const quote = { id: 'q1', bookId: A, pageNumber: 5, text: "O'nun sözü", comment: '', color: 'green' as const, isFavorite: false, createdAt: 1, updatedAt: 1 };
+  await saveRecord(db, 'quotes', quote);
+  await saveRecord(db, 'quotes', { ...quote, id: 'q2', bookId: B, color: null, createdAt: 2 });
+  await saveRecord(db, 'quotes', { ...quote, isFavorite: true, comment: 'yorum', updatedAt: 9 });
+  assert.deepEqual(await listRecords(db, 'quotes', A), [{ ...quote, isFavorite: true, comment: 'yorum', updatedAt: 9 }]);
+  assert.deepEqual((await listRecords(db, 'quotes', null)).map((q) => q.id), ['q2', 'q1']);
+  await saveRecord(db, 'words', { id: 'w', bookId: A, pageNumber: 2, word: 'ışık', meaning: '', example: '', comment: '', category: '', isFavorite: false, createdAt: 1, updatedAt: 1 });
+  await saveRecord(db, 'summaries', { id: 's', bookId: A, title: 'Özet', content: 'İçerik', createdAt: 1, updatedAt: 1 });
+  const review = { id: A, bookId: A, rating: 4, comment: 'iyi', strengths: '', weaknesses: '', favoriteChapter: '', reread: 'maybe' as const, createdAt: 1, updatedAt: 1 };
+  await saveRecord(db, 'reviews', review);
+  await saveRecord(db, 'reviews', { ...review, rating: 5 });
+  await addNote(db, A, { pageNumber: 1, title: 'Baş', content: 'not', color: 'pink', selectedText: null });
+  assert.deepEqual(await deskCounts(db, A), { summaries: 1, notes: 1, quotes: 1, chapters: 0, words: 1, sessions: 0, bookmarks: 0, highlights: 0, rating: 5 });
+  assert.equal((await deskCounts(db, B)).rating, 0);
+
+  const manifest = JSON.parse(JSON.stringify(await collectManifest(db, () => 4)));
+  const other = await freshDb();
+  await restoreRecords(other, manifest);
+  for (const kind of ['summaries', 'quotes', 'words', 'reviews'] as const) {
+    assert.deepEqual(await listRecords(other, kind, null), await listRecords(db, kind, null));
+  }
+  assert.deepEqual([(await listNotes(other, A))[0].title, (await listNotes(other, A))[0].color], ['Baş', 'pink']);
+  // Masa bilgisi olmayan eski yedek de açılır.
+  const old = await freshDb();
+  delete manifest.desk;
+  delete manifest.notes[0].title;
+  delete manifest.notes[0].color;
+  assert.equal((await restoreRecords(old, manifest)).added, 2);
+  assert.equal((await listNotes(old, A))[0].content, 'not');
+
+  await deleteRecord(db, 'quotes', 'q2');
+  await deleteBook(db, A);
+  for (const kind of ['summaries', 'quotes', 'words', 'reviews'] as const) assert.equal((await listRecords(db, kind, null)).length, 0);
+});
+
+test('Kitap Masası: arama, süzme, örnek cümle, tarih ve özet metni', () => {
+  const word = (id: string, text: string, extra = {}) => ({
+    id, bookId: 'k', pageNumber: 1, word: text, meaning: '', example: '', comment: '', category: '', isFavorite: false, createdAt: 0, updatedAt: 0, ...extra,
+  });
+  const words = [word('1', 'zeytin'), word('2', 'çınar', { category: 'Ağaç', isFavorite: true }), word('3', 'ırmak', { bookId: 'l' }), word('4', 'cam', { meaning: 'Saydam Işık' })];
+  const all = { query: '', favorites: false, category: null, bookId: null, sort: 'alphabet' as const };
+  assert.deepEqual(filterWords(words, all).map((w) => w.word), ['cam', 'çınar', 'ırmak', 'zeytin']);
+  assert.deepEqual(filterWords(words, { ...all, query: 'isik saydam' }).map((w) => w.id), ['4']);
+  assert.deepEqual(filterWords(words, { ...all, favorites: true, category: 'Ağaç', bookId: 'k' }).map((w) => w.id), ['2']);
+  assert.deepEqual(filterWords(words, { ...all, sort: 'recent' }).map((w) => w.id), ['1', '2', '3', '4']);
+  assert.deepEqual(wordCategories([...words, word('5', 'x', { category: 'Yemek' })]), ['Ağaç', 'Yemek']);
+  assert.equal(cleanWord('“melankoli,”'), 'melankoli');
+  assert.equal(cleanWord('...'), '');
+  assert.equal(exampleSentence(['Saat dokuzdu.', 'At koştu.', 'Hiç.'], 'at'), 'At koştu.');
+  assert.equal(exampleSentence(['Hiç.'], 'yok'), '');
+  const note = { id: 'n', bookId: 'k', pageNumber: 1, title: 'Şiir', content: 'uzun', color: null, selectedText: 'alıntı', createdAt: 0, updatedAt: 0 };
+  assert.deepEqual([searchNotes([note], 'siir').length, searchNotes([note], 'ALINTI').length, searchNotes([note], 'yok').length], [1, 1, 0]);
+  const quote = { ...note, text: 'söz', comment: 'yorum', isFavorite: false };
+  assert.deepEqual([searchQuotes([quote], 'yorum', false).length, searchQuotes([quote], '', true).length], [1, 0]);
+  const now = new Date(2026, 11, 31, 9).getTime();
+  assert.equal(shortDate(parseDate('5.3.2026', now)!), '05.03.2026');
+  assert.equal(parseDate('31.12.2026', now), now);
+  assert.deepEqual(['31.2.2026', '1.1.2027', 'dün', '5.3'].map((d) => parseDate(d, now)), [null, null, null, null]);
+  const text = summariesText({ title: 'Kitap', author: 'Yazar' } as Book, [{ id: 's', bookId: 'k', title: 'Bir', content: 'İçerik', createdAt: now, updatedAt: now }]);
+  assert.ok(text.startsWith('Kitap\nYazar') && text.includes('Bir\n31 Aralık 2026\n\nİçerik'));
 });

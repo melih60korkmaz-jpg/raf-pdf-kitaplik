@@ -1,5 +1,5 @@
-import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import { useCallback, useMemo, useState } from 'react';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
+import { useMemo, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { BookCover } from '../../components/book/BookCover';
@@ -10,8 +10,6 @@ import { EmptyState } from '../../components/common/EmptyState';
 import { IconButton } from '../../components/common/IconButton';
 import { Text } from '../../components/common/Text';
 import { STATUS_LABELS, STATUS_ORDER, UNKNOWN_AUTHOR } from '../../constants/labels';
-import { MarksList } from '../../components/reader/MarksList';
-import { useMarks } from '../../features/bookmarks/useMarks';
 import { formatDuration } from '../../features/statistics/reading';
 import { FolderPicker } from '../../components/library/FolderPicker';
 import { folderPath } from '../../features/library/folders';
@@ -34,12 +32,7 @@ export default function BookDetailRoute() {
 
 function BookDetail({ book }: { book: Book }) {
   const { update, remove, folders, moveBooks, sessions } = useLibrary();
-  const marks = useMarks(book.id);
-  // Okuyucuda eklenen işaretler bu ekrana dönünce görünsün.
-  useFocusEffect(useCallback(() => void marks.reload(), [marks.reload]));
   const readSeconds = sessions.filter((s) => s.bookId === book.id).reduce((sum, s) => sum + s.duration, 0);
-  const open = (page?: number) =>
-    router.push({ pathname: '/reader/[bookId]', params: page ? { bookId: book.id, page: String(page) } : { bookId: book.id } });
   const [picking, setPicking] = useState(false);
   const { colors } = useTheme();
   const { padding, isTablet } = useResponsive();
@@ -104,9 +97,16 @@ function BookDetail({ book }: { book: Book }) {
           <Button
             label={book.lastOpenedAt ? `Okumaya devam et · sayfa ${book.lastReadPage}` : 'Oku'}
             icon="book-outline"
-            onPress={() => open()}
+            onPress={() => router.push({ pathname: '/reader/[bookId]', params: { bookId: book.id } })}
           />
         )}
+
+        <Button
+          label="Kitap Masası"
+          icon="file-tray-full-outline"
+          variant="secondary"
+          onPress={() => router.push({ pathname: '/desk/[bookId]', params: { bookId: book.id } })}
+        />
 
         {draft ? (
           <View style={styles.block}>
@@ -153,11 +153,6 @@ function BookDetail({ book }: { book: Book }) {
           <Info label="Sayfa sayısı" value={book.pageCount ? String(book.pageCount) : 'Henüz hesaplanmadı'} />
           <Info label="Eklenme" value={formatDate(book.addedAt)} />
           <Info label="Okuma süresi" value={formatDuration(readSeconds)} />
-        </Card>
-
-        <Card style={styles.block}>
-          <Text variant="heading">İşaretlerim</Text>
-          <MarksList store={marks} onOpenPage={open} />
         </Card>
 
         {fileMissing && (
