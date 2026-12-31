@@ -1,7 +1,6 @@
 import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationThemeProvider, type ErrorBoundaryProps } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View, Pressable } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -128,11 +127,11 @@ function Navigation() {
   if (!settings.onboardingDone) return <Onboarding onDone={() => updateSetting('onboardingDone', true)} />;
   return (
     <NavigationThemeProvider value={navigationTheme}>
-      <StatusBar style={isDark ? 'light' : 'dark'} />
-      <Stack screenOptions={{ headerBackButtonDisplayMode: 'minimal', headerShadowVisible: false }}>
+      {/* iOS 27 ile derlenen uygulamada saat ve pil yalnızca ekran seçenekleriyle yönetilir; StatusBar bileşeni etkisizdir. */}
+      <Stack screenOptions={{ statusBarStyle: isDark ? 'light' : 'dark', headerBackButtonDisplayMode: 'minimal', headerShadowVisible: false }}>
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen name="book/[bookId]" options={{ title: '' }} />
-        <Stack.Screen name="reader/[bookId]" options={{ headerShown: false, gestureEnabled: false }} />
+        <Stack.Screen name="reader/[bookId]" options={{ headerShown: false, statusBarHidden: true, gestureEnabled: false }} />
         <Stack.Screen name="desk/[bookId]/index" options={{ title: 'Kitap Masası' }} />
         <Stack.Screen name="desk/[bookId]/[section]" options={{ title: '' }} />
         <Stack.Screen name="tools/[bookId]" options={{ title: 'PDF araçları' }} />

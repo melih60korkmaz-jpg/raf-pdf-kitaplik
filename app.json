@@ -12,6 +12,7 @@
       "bundleIdentifier": "com.meeeellliiihh.raf-pdf-kitaplik",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false,
+        "UIViewControllerBasedStatusBarAppearance": true,
         "CFBundleDevelopmentRegion": "tr",
         "CFBundleLocalizations": [
           "tr"

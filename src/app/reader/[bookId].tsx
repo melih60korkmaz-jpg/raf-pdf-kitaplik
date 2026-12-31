@@ -1,7 +1,6 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, AppState, BackHandler, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -67,7 +66,7 @@ type Selection = Extract<EngineMessage, { type: 'selection' }>;
 function Reader({ book, startPage: target, visit }: { book: Book; startPage: number; visit?: string }) {
   const [startPage] = useState(target);
   const { settings } = useSettings();
-  const { isDark, colors } = useTheme();
+  const { colors } = useTheme();
   const { savePosition, update, themes } = useLibrary();
   const engine = useRef<EngineHandle>(null);
   const marks = useMarks(book.id);
@@ -400,7 +399,6 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
   return (
     <SafeAreaView edges={chrome && !focus ? ['top', 'left', 'right', 'bottom'] : ['left', 'right']} style={[styles.fill, { backgroundColor: chrome && !focus ? colors.card : background }]}>
       <Stack.Screen options={{ autoHideHomeIndicator: focus && !chrome }} />
-      <StatusBar hidden={!chrome || focus} style={isDark ? 'light' : 'dark'} />
       {chrome && (
         <View style={[bar, styles.top, focus && [styles.overTop, { paddingTop: insets.top }]]}>
           <IconButton icon="chevron-back" label="Geri dön" onPress={() => router.back()} />
