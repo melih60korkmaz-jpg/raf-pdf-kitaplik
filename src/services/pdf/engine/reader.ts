@@ -107,7 +107,9 @@ function enqueue(page: number, paged: boolean, wanted: () => boolean) {
 function sizeHolder(holder: HTMLElement | null, page: number, width: number) {
   if (!holder) return;
   holder.style.width = `${width}px`;
-  holder.style.height = `${Math.round(width * (aspects.get(page) ?? aspect))}px`;
+  const height = `${Math.round(width * (aspects.get(page) ?? aspect))}px`;
+  holder.style.height = height;
+  holder.style.setProperty('--sheet', height);
 }
 
 function reportPosition() {
@@ -213,7 +215,7 @@ function buildSlide(start: number, offset: number) {
     } else {
       // Cilt tarafı: soldaki sayfada sağda, sağdaki sayfada solda.
       const onLeft = options.spread ? (half === 0) !== rtl : rtl;
-      holder.className = `holder paged-page ${onLeft ? 'spine-right' : 'spine-left'}`;
+      holder.className = `holder paged-page ${onLeft ? 'spine-right' : 'spine-left'}${options.spread ? '' : ' full'}`;
       const item = view(page);
       sizeHolder(holder, page, pageWidth(page, true));
       holder.appendChild(item.element);
@@ -512,7 +514,7 @@ function setZoom(zoom: number, x = window.innerWidth / 2, y = window.innerHeight
   const next = clamp(zoom, 1, MAX_ZOOM);
   if (Math.abs(next / options.zoom - 1) < 0.01) return;
   // Nokta sayfaya göre oran olarak tutulur; ekrandan küçük sayfa ortalandığı için kaydırma konumu yetmez.
-  const sheets = () => (options.mode === 'paged' ? [...currentSlide().querySelectorAll<HTMLElement>('.holder')] : holders);
+  const sheets = () => (options.mode === 'paged' ? [...currentSlide().querySelectorAll<HTMLElement>('.page')] : holders);
   const away = (box: DOMRect) => Math.max(box.left - x, x - box.right, 0) + Math.max(box.top - y, y - box.bottom, 0);
   const boxes = sheets().map((sheet) => sheet.getBoundingClientRect());
   const index = boxes.reduce((best, box, i) => (away(box) < away(boxes[best]) ? i : best), 0);

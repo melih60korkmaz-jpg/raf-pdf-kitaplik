@@ -12,6 +12,13 @@ body { background: var(--frame); transition: background-color .26s ease-in-out; 
 .page { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--page); transition: background-color .26s ease-in-out; }
 .page canvas { display: block; width: 100%; height: 100%; }
 .page canvas.leaving { position: absolute; inset: 0; }
+/* Tek sayfada kâğıt ekranın üstüne ve altına uzar; rengini sayfanın kenarından alır (PageView.extend). */
+.holder.full { display: flex; align-items: center; min-height: 100vh; overflow: hidden; }
+.holder.full .page { flex: none; height: var(--sheet); overflow: visible; }
+.beyond { position: absolute; left: 0; right: 0; height: 100vh; pointer-events: none; }
+.beyond.above { bottom: 100%; }
+.beyond.below { top: 100%; }
+.holder:not(.full) .beyond { display: none; }
 /* Doğal kâğıt: lif dokusu, cilt gölgesi ve kenardaki sayfa yığını; renkler temadan türer. */
 body.paper .holder::after { content: ''; position: absolute; inset: 0; z-index: 3; pointer-events: none;
   mix-blend-mode: multiply; background-image: var(--grain); }

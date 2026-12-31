@@ -204,3 +204,26 @@ export function analyze(source: HTMLCanvasElement, images: ArrayLike<number> | n
   sample.width = sample.height = 0;
   return result;
 }
+
+/** Sayfanın üst veya alt kenarındaki kâğıdın soldan sağa tonları; kenarda resim veya desen varsa null. */
+export function edgeColors(source: HTMLCanvasElement, top: boolean): string[] | null {
+  const BLOCKS = 9;
+  const SIDE = 8;
+  const strip = document.createElement('canvas');
+  strip.width = BLOCKS * SIDE;
+  strip.height = SIDE;
+  const context = strip.getContext('2d', { willReadFrequently: true })!;
+  const depth = Math.max(1, Math.round(source.height * 0.012));
+  context.drawImage(source, 0, top ? 0 : source.height - depth, source.width, depth, 0, 0, strip.width, SIDE);
+  let near = 0;
+  const colors = Array.from({ length: BLOCKS }, (_, block) => {
+    const { data } = context.getImageData(block * SIDE, 0, SIDE, SIDE);
+    // Ortanca, kenardaki leke ve yazılardan etkilenmez.
+    const color = [0, 1, 2].map((k) => data.filter((_, i) => i % 4 === k).sort()[(SIDE * SIDE) / 2]);
+    for (let i = 0; i < data.length; i += 4) if (color.every((c, k) => Math.abs(data[i + k] - c) < 24)) near++;
+    return color;
+  });
+  strip.width = strip.height = 0;
+  const range = Math.max(...[0, 1, 2].map((k) => Math.max(...colors.map((c) => c[k])) - Math.min(...colors.map((c) => c[k]))));
+  return near >= BLOCKS * SIDE * SIDE * 0.7 && range < 70 ? colors.map((c) => `rgb(${c.join(', ')})`) : null;
+}

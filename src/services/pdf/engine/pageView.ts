@@ -3,7 +3,8 @@ import type { PageAnalysis } from '../pageAnalysis.ts';
 import type { EngineHighlight, EngineTheme, Rect } from '../protocol.ts';
 import { findAll } from '../textMatch.ts';
 import { pdfjs } from './document.ts';
-import { analyze, recolor } from './recolor.ts';
+import { frameColor } from '../readingTheme.ts';
+import { analyze, edgeColors, recolor } from './recolor.ts';
 
 /** iOS'ta büyük tuvaller belleği taşırır; yakınlaştırmada çözünürlük burada sınırlanır. */
 const MAX_PIXELS = 5_000_000;
@@ -27,6 +28,12 @@ export class PageView {
   /** PDF'in özgün renkleri; tema değişince sayfa yeniden çizilmesin diye saklanır. Özgün temada `canvas` ile aynıdır. */
   private source: HTMLCanvasElement | null = null;
   private analysis: PageAnalysis | null = null;
+  /** Sayfanın üstüne ve altına uzayan kâğıt; renkler soldan sağa eşit aralıklıdır. */
+  private readonly beyond = (['above', 'below'] as const).map((side) => {
+    const element = document.createElement('div');
+    element.className = `beyond ${side}`;
+    return { element, colors: [] as string[] };
+  });
   private textLayer: HTMLDivElement | null = null;
   private readonly markLayer = document.createElement('div');
   private task: { cancel(): void } | null = null;
@@ -84,7 +91,7 @@ export class PageView {
     this.analysis ??= analyze(canvas, page.imageCoordinates);
     this.canvas = this.colored(theme());
     this.textLayer = textDiv;
-    this.element.replaceChildren(this.canvas, this.markLayer, textDiv);
+    this.element.replaceChildren(...this.beyond.map((b) => b.element), this.canvas, this.markLayer, textDiv);
     const layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: textDiv, viewport });
     await layer.render();
     if (generation !== this.generation) return false;
@@ -97,7 +104,9 @@ export class PageView {
   /** Kıvırma efekti için sayfanın işaretleriyle birlikte düz bir görüntüsü. */
   snapshot(): { image: HTMLCanvasElement; box: DOMRect; area: DOMRect } | null {
     if (!this.canvas?.width || !this.element.isConnected) return null;
-    const box = this.element.getBoundingClientRect();
+    const page = this.element.getBoundingClientRect();
+    // Uzayan kâğıt da yaprağın parçasıdır.
+    const box = this.element.closest('.full')?.getBoundingClientRect() ?? page;
     // Yakınlaştırılmış sayfanın yalnızca ekranda görünen kısmı alınır; bellek sınırlı kalır.
     const left = Math.max(box.left, 0);
     const top = Math.max(box.top, 0);
@@ -108,12 +117,14 @@ export class PageView {
     image.width = Math.round(area.width * ratio);
     image.height = Math.round(area.height * ratio);
     const context = image.getContext('2d')!;
-    const scale = this.canvas.width / box.width;
-    context.drawImage(
-      this.canvas,
-      (area.x - box.left) * scale, (area.y - box.top) * scale, area.width * scale, area.height * scale,
-      0, 0, image.width, image.height,
-    );
+    const middle = (page.top + page.height / 2 - area.y) * ratio;
+    this.beyond.forEach(({ colors }, i) => {
+      const fill = context.createLinearGradient((page.left - area.x) * ratio, 0, (page.right - area.x) * ratio, 0);
+      colors.forEach((color, k) => fill.addColorStop(k / (colors.length - 1), color));
+      context.fillStyle = fill;
+      context.fillRect(0, i ? middle : 0, image.width, i ? image.height - middle : middle);
+    });
+    context.drawImage(this.canvas, (page.left - area.x) * ratio, (page.top - area.y) * ratio, page.width * ratio, page.height * ratio);
     context.globalCompositeOperation = document.body.classList.contains('dark') ? 'source-over' : 'multiply';
     for (const mark of this.markLayer.children) {
       const rect = mark.getBoundingClientRect();
@@ -182,7 +193,25 @@ export class PageView {
   }
 
   private colored(theme: EngineTheme): HTMLCanvasElement {
-    return theme.original ? this.source! : recolor(this.source!, this.analysis!, theme);
+    const canvas = theme.original ? this.source! : recolor(this.source!, this.analysis!, theme);
+    this.extend(canvas, theme);
+    return canvas;
+  }
+
+  /** Kenarı boş kâğıt olan sayfa kendi tonuyla uzar; kenarda resim varsa uzayan yer çerçeve renginde kalır. */
+  private extend(canvas: HTMLCanvasElement, theme: EngineTheme) {
+    this.beyond.forEach((side, i) => {
+      const { element } = side;
+      if (element.isConnected) {
+        // Eski ton, sayfanın renkleriyle birlikte yumuşakça kaybolur.
+        const old = element.cloneNode() as HTMLElement;
+        element.after(old);
+        old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE, easing: 'ease-in-out', fill: 'forwards' });
+        setTimeout(() => old.remove(), FADE);
+      }
+      side.colors = edgeColors(canvas, i === 0) ?? [frameColor(theme), frameColor(theme)];
+      element.style.background = `linear-gradient(to right, ${side.colors.join(', ')})`;
+    });
   }
 
   /** Özgün tuvalin ayrıca tuttuğu piksel sayısı. */
