@@ -33,6 +33,7 @@ export const DEFAULT_SETTINGS: Settings = {
   speechVoice: '',
   onboardingDone: false,
   proUnlocked: false,
+  proOnSale: false,
   readingTimer: null,
   profilePhoto: '',
 };

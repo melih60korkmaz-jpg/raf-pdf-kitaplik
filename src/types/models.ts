@@ -203,6 +203,8 @@ export interface Settings {
   onboardingDone: boolean;
   /** Mağazadan son okunan Pro sahipliği. */
   proUnlocked: boolean;
+  /** Pro ürünü mağazada en az bir kez görüldü; o zamana kadar hiçbir özellik kilitlenmez. */
+  proOnSale: boolean;
   /** Yarım kalan okuma zamanlayıcısı. */
   readingTimer: Timer | null;
   /** Belge klasörüne göreli yol. */

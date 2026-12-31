@@ -1,11 +1,13 @@
 import { createContext, useCallback, useContext, useEffect, type ReactNode } from 'react';
 
-import { onPurchased, ownsPro, storeAvailable } from '../../services/store/purchases';
+import { onPurchased, ownsPro, proPrice, storeAvailable } from '../../services/store/purchases';
 import { useSettings } from '../settings/SettingsProvider';
 
 interface ProContextValue {
-  /** Pro özellikler açık mı. Mağaza olmayan yerde satın alınamayacağı için hiçbir şey kilitlenmez. */
+  /** Pro özellikler açık mı. Satın alınamayan yerde (mağaza yok veya ürün henüz satışta değil) hiçbir şey kilitlenmez. */
   pro: boolean;
+  /** Pro satın alınabiliyor mu. */
+  onSale: boolean;
   /** Mağazadan sahipliği okur ve saklar. */
   refresh(): Promise<boolean>;
   /** Satın alma tamamlanınca açar. */
@@ -25,6 +27,13 @@ export function ProProvider({ children }: { children: ReactNode }) {
 
   const unlock = useCallback(() => updateSetting('proUnlocked', true), [updateSetting]);
 
+  // Bir kez görüldükten sonra saklanır; çevrimdışı açılış veya geçici mağaza hatası kilidi kaldırmaz.
+  const onSale = storeAvailable && settings.proOnSale;
+  useEffect(() => {
+    if (!storeAvailable || onSale) return;
+    proPrice().then((price) => price !== null && updateSetting('proOnSale', true)).catch(() => {});
+  }, [onSale, updateSetting]);
+
   useEffect(() => {
     if (!storeAvailable) return;
     // Mağazaya ulaşılamazsa son bilinen durum geçerli kalır.
@@ -32,7 +41,7 @@ export function ProProvider({ children }: { children: ReactNode }) {
     return onPurchased(unlock);
   }, [refresh, unlock]);
 
-  return <ProContext.Provider value={{ pro: !storeAvailable || settings.proUnlocked, refresh, unlock }}>{children}</ProContext.Provider>;
+  return <ProContext.Provider value={{ pro: !onSale || settings.proUnlocked, onSale, refresh, unlock }}>{children}</ProContext.Provider>;
 }
 
 export function usePro(): ProContextValue {

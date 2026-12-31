@@ -60,7 +60,7 @@ Mağaza derlemesi `eas.json` içindeki `production` profilini kullanır (`com.me
 
 ## Okuraf Pro
 
-Ücretsiz sürümde 10 kitap eklenir (`src/features/pro/limits.ts`); var olan kitaplar kilitlenmez, geri yükleme sınırsızdır. Pro tek seferlik satın almadır (`okuraf_pro`), sahiplik mağazadan okunur ve çevrimdışı açılış için ayarlarda saklanır. Sunucu yoktur. `expo-iap` yerel modülü olmayan yerlerde (Expo Go, 13'ten eski derlemeler) satın alma yapılamadığı için hiçbir özellik kilitlenmez.
+Ücretsiz sürümde 10 kitap eklenir (`src/features/pro/limits.ts`); var olan kitaplar kilitlenmez, geri yükleme sınırsızdır. Pro tek seferlik satın almadır (`okuraf_pro`), sahiplik mağazadan okunur ve çevrimdışı açılış için ayarlarda saklanır. Sunucu yoktur. `expo-iap` yerel modülü olmayan yerlerde (Expo Go, 13'ten eski derlemeler) satın alma yapılamadığı için hiçbir özellik kilitlenmez. `okuraf_pro` ürünü App Store Connect'te oluşturulup mağazada ilk kez görülene kadar da (`proOnSale`) her şey açıktır.
 
 ## Yatay okuma
 

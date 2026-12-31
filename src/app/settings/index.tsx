@@ -16,7 +16,6 @@ import { useSettings } from '../../features/settings/SettingsProvider';
 import { summarize } from '../../features/statistics/summary';
 import { MAX_CONTENT_WIDTH, useResponsive } from '../../hooks/useResponsive';
 import { createBackup, openBackup, type OpenedBackup } from '../../services/backup/backup';
-import { storeAvailable } from '../../services/store/purchases';
 import { availableDiskSpace } from '../../services/storage/bookFiles';
 import { spacing } from '../../theme/tokens';
 import { formatBytes, formatDate } from '../../utils/format';
@@ -24,7 +23,7 @@ import { formatBytes, formatDate } from '../../utils/format';
 export default function SettingsScreen() {
   const { books, reload } = useLibrary();
   const db = useDatabase();
-  const { pro } = usePro();
+  const { pro, onSale } = usePro();
   /** Süren yedek işinin ilerlemesi, 0–1. */
   const [progress, setProgress] = useState<number | null>(null);
   const busy = progress !== null;
@@ -88,7 +87,7 @@ export default function SettingsScreen() {
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding }}>
       <View style={styles.content}>
-        {storeAvailable && (
+        {onSale && (
           <Card style={styles.block}>
             <Text variant="heading">Okuraf Pro</Text>
             <Text variant="caption" tone="secondary">
