@@ -69,7 +69,7 @@ export async function readHeader(from: Reader): Promise<Manifest> {
   const header = new TextDecoder().decode(await exactly(from, HEADER_SIZE));
   const length = Number(header.slice(MAGIC.length));
   if (!header.startsWith(MAGIC) || !Number.isInteger(length) || length <= 0 || length > 50 * 1024 * 1024) {
-    throw new Error('Bu dosya bir Raf yedeği değil');
+    throw new Error('Bu dosya bir Okuraf yedeği değil');
   }
   const manifest = JSON.parse(new TextDecoder().decode(await exactly(from, length))) as Manifest;
   if (manifest.version !== 1) throw new Error('Yedek daha yeni bir sürümle oluşturulmuş');

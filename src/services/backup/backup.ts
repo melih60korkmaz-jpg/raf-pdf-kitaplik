@@ -57,7 +57,7 @@ export async function createBackup(db: SqlDb, onProgress: OnProgress): Promise<{
     throw error;
   }
   out.close();
-  await Sharing.shareAsync(target.uri, { mimeType: 'application/octet-stream', dialogTitle: 'Raf yedeğini kaydet' });
+  await Sharing.shareAsync(target.uri, { mimeType: 'application/octet-stream', dialogTitle: 'Okuraf yedeğini kaydet' });
   return { books: manifest.books.length, missing };
 }
 

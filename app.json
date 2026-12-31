@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "Raf",
+    "name": "Okuraf",
     "slug": "raf-pdf-kitaplik",
     "version": "1.0.0",
     "scheme": "rafpdf",
@@ -17,7 +17,7 @@
         "CFBundleLocalizations": [
           "tr"
         ],
-        "CFBundleDisplayName": "Raf"
+        "CFBundleDisplayName": "Okuraf"
       }
     },
     "android": {

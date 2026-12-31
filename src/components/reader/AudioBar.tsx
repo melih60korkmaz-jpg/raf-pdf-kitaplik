@@ -78,7 +78,7 @@ export function AudioBar({ state, controller, page }: { state: SpeechState; cont
             {!!voices?.length && !voices.some((v) => v.quality === 'Enhanced') && (
               <Text variant="caption" tone="secondary" style={styles.hint}>
                 Daha doğal bir ses için iPhone’da Ayarlar › Erişilebilirlik › Seslendirilen İçerik › Sesler › Türkçe bölümünden
-                “Gelişmiş” sesi indir. Raf onu kendiliğinden kullanır.
+                “Gelişmiş” sesi indir. Okuraf onu kendiliğinden kullanır.
               </Text>
             )}
             {voices?.length === 0 && (

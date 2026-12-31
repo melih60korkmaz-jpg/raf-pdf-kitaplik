@@ -172,7 +172,7 @@ export function toPdf(blocks: Block[], fontFiles: { regular: Uint8Array; bold: U
   });
   out.fill(tree, `<</Type/Pages/Count ${kids.length}/Kids[${kids.map((k) => `${k} 0 R`).join(' ')}]>>`);
   out.fill(root, `<</Type/Catalog/Pages ${tree} 0 R/Lang(tr)>>`);
-  const info = out.add(`<</Title<feff${utf16(title)}>/Producer(Raf)>>`);
+  const info = out.add(`<</Title<feff${utf16(title)}>/Producer(Okuraf)>>`);
   return out.finish(root, info);
 }
 

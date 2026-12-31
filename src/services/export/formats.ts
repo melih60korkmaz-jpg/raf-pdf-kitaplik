@@ -84,5 +84,5 @@ export function toJson(books: ExportBook[], kinds: ReadonlySet<ExportKind>, now 
     };
     return { title: book.title, author: book.author, ...Object.fromEntries(Object.entries(all).filter(([key]) => kinds.has(key as ExportKind))) };
   });
-  return `${JSON.stringify({ app: 'Raf', format: 1, exportedAt: iso(now), books: data }, null, 2)}\n`;
+  return `${JSON.stringify({ app: 'Okuraf', format: 1, exportedAt: iso(now), books: data }, null, 2)}\n`;
 }

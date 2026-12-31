@@ -42,7 +42,7 @@ export default function ExportScreen() {
     setBusy(true);
     try {
       const data = await collectExport(db, whole ? null : book!.id);
-      await exportFile(whole ? 'Raf kitaplığım' : `${book!.title} notları`, format, data, kinds);
+      await exportFile(whole ? 'Okuraf kitaplığım' : `${book!.title} notları`, format, data, kinds);
     } catch (error) {
       Alert.alert('Dışa aktarılamadı', error instanceof Error ? error.message : 'Lütfen tekrar deneyin.');
     } finally {

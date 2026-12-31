@@ -1,4 +1,4 @@
-# Raf – PDF Kitaplığım
+# Okuraf: PDF Kitap Okuyucu
 
 PDF kitaplar için cihaz içi kitaplık ve okuma uygulaması. Expo SDK 58 (React Native 0.88), TypeScript, Expo Router.
 Sunucu, hesap, API anahtarı yoktur.

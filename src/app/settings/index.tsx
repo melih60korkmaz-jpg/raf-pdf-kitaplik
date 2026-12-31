@@ -129,7 +129,7 @@ export default function SettingsScreen() {
         </Card>
         <Card style={styles.block}>
           <Text variant="heading">Hakkında</Text>
-          <Info label="Uygulama" value="Raf – PDF Kitaplığım" />
+          <Info label="Uygulama" value="Okuraf: PDF Kitap Okuyucu" />
           <Info label="Sürüm" value={Constants.expoConfig?.version ?? '—'} />
         </Card>
       </View>
