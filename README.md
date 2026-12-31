@@ -64,7 +64,7 @@ Mağaza derlemesi `eas.json` içindeki `production` profilini kullanır (`com.me
 
 ## Yatay okuma
 
-Telefon yatırılınca ne görüneceği `landscapeView` ayarıdır (`src/features/pdf-reader/landscape.ts`):
+Telefonda varsayılan olarak kapalıdır: `landscape` ayarı açılana kadar uygulama dikeye kilitli kalır (`keepUpright`; `expo-screen-orientation` olmayan eski derlemelerde ekran yine döner). Açıkken ne görüneceği `landscapeView` ayarıdır (`src/features/pdf-reader/landscape.ts`):
 
 - **Kitabın sayfası** (varsayılan): PDF sayfasının kendisi, yan boşlukları kırpılmış ve yazı sütunu ekranı dolduracak kadar büyütülmüş olarak dikey kaydırılır (`crop` seçeneği). Sütun `src/services/pdf/engine/margins.ts` içinde metin katmanından, yoksa sayfanın görüntüsünden ölçülür. Harfler hiç değişmez; taranmış kitaplarda doğru seçenek budur.
 - **Yeniden dizilmiş metin**: Metin görünümünün (`engine/reflow.ts`) kaydırmalı, satır uzunluğu sınırlı hâli. Taranmış kitapta PDF'in gizli metnindeki okuma hataları görünür.

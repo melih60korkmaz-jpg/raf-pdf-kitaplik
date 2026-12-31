@@ -112,9 +112,9 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
   // Yatay okuma: telefon yatırılınca sayfa ekranın enine sığdırılır ya da metin yeniden dizilir. `choice` elle yapılan seçimdir.
   const [hasText, setHasText] = useState(true);
   const [choice, setChoice] = useState<LandscapeView | null>(null);
-  const landscape = landscapeReading(dims, settings.landscapeView, choice, hasText);
+  const landscape = settings.landscape ? landscapeReading(dims, settings.landscapeView, choice, hasText) : null;
   const wide = landscape !== null;
-  const twoUp = !wide && settings.pageLayout === 'original' && settings.pageMode === 'paged' && (settings.twoPages || (isPhone(dims) ? isSideways(dims) : settings.landscapeSpread && dims.width > dims.height));
+  const twoUp = !wide && settings.pageLayout === 'original' && settings.pageMode === 'paged' && (settings.twoPages || (isPhone(dims) ? settings.landscape && isSideways(dims) : settings.landscapeSpread && dims.width > dims.height));
   /** Okuma etkinliği; sayfa verilirse o an görünen sayfalarla birlikte. */
   const touch = (at?: number) => session.touch(at === undefined ? undefined : spreadPages(spreadStart(at, twoUp), twoUp, pageCount || at));
   const theme = resolveTheme([...READING_THEMES, ...themes], book.readingTheme, settings.readingTheme);
@@ -449,7 +449,7 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
     ['timer-outline', 'Okuma zamanlayıcısı', () => setPanel('timer')],
     ['color-palette-outline', 'Okuma modları', () => setPanel('themes')],
     ['settings-outline', 'Okuma ayarları', () => setPanel('settings')],
-    ...(canRotate && isPhone(dims)
+    ...(canRotate && settings.landscape && isPhone(dims)
       ? [rotated
           ? ['phone-portrait-outline', 'Dikey okumaya dön', () => rotate(false)] as [keyof typeof Ionicons.glyphMap, string, () => void]
           : ['phone-landscape-outline', 'Yatay oku', () => rotate(true)] as [keyof typeof Ionicons.glyphMap, string, () => void]]
@@ -469,7 +469,7 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
           <Text variant="heading" numberOfLines={1} style={styles.title}>
             {book.title}
           </Text>
-          {isSideways(dims) && hasText && (
+          {settings.landscape && isSideways(dims) && hasText && (
             <IconButton
               icon={landscape === 'text' ? 'document-outline' : 'document-text-outline'}
               label={landscape === 'text' ? 'Kitabın sayfası' : 'Metin görünümü'}

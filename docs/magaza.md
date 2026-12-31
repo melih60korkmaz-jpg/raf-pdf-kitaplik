@@ -18,7 +18,7 @@ OKUMA
 • Kıvrılarak çevrilen sayfalar, kâğıt dokusu ve sayfa sesi
 • Göz yormayan açık ve koyu renk temaları, kendi temanı oluşturma
 • Metni ekrana göre yeniden dizen metin görünümü
-• Yatayda ekranı dolduran büyük yazı veya açık kitap gibi iki sayfa
+• İstersen yatayda ekranı dolduran büyük yazı veya açık kitap gibi iki sayfa
 • Cihazının sesiyle sesli okuma
 
 NOTLARIN

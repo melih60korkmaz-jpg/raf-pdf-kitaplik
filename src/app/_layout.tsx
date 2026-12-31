@@ -2,7 +2,7 @@ import { DarkTheme, DefaultTheme, Stack, ThemeProvider as NavigationThemeProvide
 import * as SplashScreen from 'expo-splash-screen';
 import { openDatabaseAsync, type SQLiteDatabase } from 'expo-sqlite';
 import { useCallback, useEffect, useState } from 'react';
-import { StyleSheet, Text, View, Pressable } from 'react-native';
+import { StyleSheet, Text, View, Pressable, useWindowDimensions } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { migrate } from '../database/migrations';
@@ -14,8 +14,10 @@ import { loadSettings } from '../database/repositories/settingsRepository';
 import { Onboarding } from '../components/common/Onboarding';
 import { CoverGenerator } from '../features/library/CoverGenerator';
 import { LibraryProvider } from '../features/library/LibraryProvider';
+import { isPhone } from '../features/pdf-reader/landscape';
 import { ProProvider } from '../features/pro/ProProvider';
 import { SettingsProvider, useSettings } from '../features/settings/SettingsProvider';
+import { keepUpright } from '../services/orientation';
 import { cleanUpTempFiles } from '../services/storage/bookFiles';
 import { ThemeProvider, useTheme } from '../theme/ThemeProvider';
 import type { ReadingTheme } from '../services/pdf/readingTheme';
@@ -115,6 +117,11 @@ export default function RootLayout() {
 function Navigation() {
   const { colors, isDark } = useTheme();
   const { settings, updateSetting } = useSettings();
+  // Telefonda yatay okuma kapalıysa ekran hiç dönmez; tablet her zaman serbesttir.
+  const upright = isPhone(useWindowDimensions()) && !settings.landscape;
+  useEffect(() => {
+    keepUpright(upright).catch(() => {});
+  }, [upright]);
   const base = isDark ? DarkTheme : DefaultTheme;
   const navigationTheme = {
     ...base,

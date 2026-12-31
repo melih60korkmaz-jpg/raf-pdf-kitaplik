@@ -89,8 +89,19 @@ const SIDEWAYS: [Settings['landscapeView'], string, string][] = [
 /** Telefon yatırılınca ne gösterileceği. */
 function SidewaysChoice() {
   const { settings, updateSetting } = useSettings();
+  const { colors } = useTheme();
   return (
     <View style={styles.group}>
+      <View style={styles.toggle}>
+        <Text style={styles.flex}>Telefon yatınca ekran dönsün</Text>
+        <Switch
+          accessibilityLabel="Telefon yatınca ekran dönsün"
+          value={settings.landscape}
+          onValueChange={(value) => updateSetting('landscape', value)}
+          trackColor={{ true: colors.accent }}
+        />
+      </View>
+      {settings.landscape && (<>
       <Text variant="heading">Telefon yatayken</Text>
       <View style={styles.row}>
         {SIDEWAYS.map(([key, name]) => (
@@ -100,6 +111,7 @@ function SidewaysChoice() {
       <Text variant="small" tone="secondary">
         {SIDEWAYS.find(([key]) => key === settings.landscapeView)?.[2]}
       </Text>
+      </>)}
     </View>
   );
 }
