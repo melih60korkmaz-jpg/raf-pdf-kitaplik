@@ -10,6 +10,8 @@ import { DEFAULT_SETTINGS, loadSettings, saveSetting } from '../src/database/rep
 import { addChapter, deleteChapter, importOutline, listChapters, listReadPages, markPagesRead, updateChapter } from '../src/database/repositories/chapterRepository.ts';
 import { chapterAt, chapterProgress } from '../src/features/chapters/chapters.ts';
 import { pageFraction, percent, scrubSpeed } from '../src/features/pdf-reader/scrub.ts';
+import { listActivities } from '../src/database/repositories/activityRepository.ts';
+import { groupByDay } from '../src/features/history/groupByDay.ts';
 import { deleteRecord, deskCounts, listRecords, saveRecord } from '../src/database/repositories/deskRepository.ts';
 import { cleanWord, exampleSentence, filterWords, parseDate, searchNotes, searchQuotes, shortDate, summariesText, wordCategories } from '../src/features/desk/desk.ts';
 import { deleteTheme, listThemes, saveTheme } from '../src/database/repositories/themeRepository.ts';
@@ -20,7 +22,7 @@ import type { Book } from '../src/types/models.ts';
 import { booksUnder, childFolders, folderNameError, folderPath } from '../src/features/library/folders.ts';
 import { queryBooks } from '../src/features/library/query.ts';
 import { coverGrid, packShelves, spineWidth } from '../src/features/library/shelfLayout.ts';
-import { continueBook, recentActivities, summarize } from '../src/features/statistics/summary.ts';
+import { continueBook, summarize } from '../src/features/statistics/summary.ts';
 import { importPdf, type BookFiles } from '../src/services/file-import/importPdf.ts';
 import { hasPdfHeader, titleFromFileName } from '../src/services/file-import/pdf.ts';
 import { formatBytes, greetingFor, initials } from '../src/utils/format.ts';
@@ -189,7 +191,6 @@ test('kitaplık sorgusu ve özetler', () => {
   assert.deepEqual(ids(queryBooks(books, '', 'completed', 'title')), []);
   assert.equal(summarize(books).totalBytes, 20);
   assert.equal(continueBook(books)?.id, '1');
-  assert.equal(recentActivities(books, 2)[0].type, 'opened');
 });
 
 test('klasörler: iç içe, taşıma, ad denetimi; silmek kitap silmez', async () => {
@@ -322,21 +323,26 @@ test('sesli okuma denetimi: sırayla okur, duraklatır, boş sayfayı atlar', ()
 
 test('okuma süresi: açık bırakılan kitap sayılmaz', () => {
   const minute = 60_000;
-  const t = new SessionTracker(1, 0);
-  t.activity(1 * minute, 2);
-  t.activity(2 * minute, 3);
-  t.activity(32 * minute, 3); // yarım saat hareketsiz
-  t.activity(33 * minute, 4);
+  const t = new SessionTracker([1], 0);
+  t.activity(1 * minute, [2]);
+  t.activity(2 * minute, [3]);
+  t.activity(32 * minute, [3]); // yarım saat hareketsiz
+  t.activity(33 * minute, [4]);
   const session = t.finish(90 * minute)!;
   assert.equal(session.duration, 4 * 60);
   assert.equal(session.pagesRead, 4);
-  assert.equal(new SessionTracker(1, 0).finish(5_000), null);
-  assert.equal(new SessionTracker(1, 0).finish(60 * minute)!.duration, 60);
+  assert.deepEqual([session.startPage, session.endPage], [1, 4]);
+  // Çift sayfada açılımın iki sayfası da sayılır.
+  const spread = new SessionTracker([2, 3], 0);
+  spread.activity(minute, [4, 5]);
+  assert.equal(spread.finish(2 * minute)!.pagesRead, 4);
+  assert.equal(new SessionTracker([1], 0).finish(5_000), null);
+  assert.equal(new SessionTracker([1], 0).finish(60 * minute)!.duration, 60);
 });
 
 test('istatistik: gün, seri ve en çok okunan', () => {
   const at = (day: number) => new Date(2026, 2, day, 21).getTime();
-  const s = (day: number, duration: number, bookId = 'a') => ({ id: `${day}${bookId}`, bookId, startedAt: at(day), endedAt: at(day), duration, pagesRead: 2 });
+  const s = (day: number, duration: number, bookId = 'a') => ({ id: `${day}${bookId}`, bookId, startedAt: at(day), endedAt: at(day), duration, pagesRead: 2, startPage: null, endPage: null });
   const sessions = [s(25, 100), s(27, 1300), s(28, 600, 'b'), s(29, 1500)];
   assert.equal(streak(sessions, at(30)), 3);
   assert.equal(streak(sessions, at(31)), 0);
@@ -361,7 +367,7 @@ test('yer imi, not, vurgu, konum ve yedekten geri yükleme', async () => {
   const [note] = await listNotes(db, id);
   await updateNote(db, note.id, { pageNumber: 4, title: 'Başlık', content: 'yeni', color: 'blue' });
   await savePosition(db, id, 7, 0.5, 1.5, 99);
-  await insertSession(db, { id: 's', bookId: id, startedAt: 1, endedAt: 2, duration: 30, pagesRead: 1 });
+  await insertSession(db, { id: 's', bookId: id, startedAt: 1, endedAt: 2, duration: 30, pagesRead: 1, startPage: 1, endPage: 2 });
   const [book] = await listBooks(db);
   assert.deepEqual([book.lastReadPage, book.zoom, book.readingStatus, book.lastOpenedAt], [7, 1.5, 'reading', 99]);
 
@@ -484,7 +490,7 @@ test('eski okuma teması ayarı yeni temaya taşınır', async () => {
   const raw = new DatabaseSync(':memory:');
   const db = openDb(raw);
   await migrate(db);
-  raw.exec("DROP TABLE summaries; DROP TABLE quotes; DROP TABLE vocabulary; DROP TABLE book_reviews; ALTER TABLE notes DROP COLUMN title; ALTER TABLE notes DROP COLUMN color; DROP TABLE chapters; DROP TABLE read_pages; ALTER TABLE books DROP COLUMN chapters_imported; DROP TABLE custom_themes; ALTER TABLE books DROP COLUMN reading_theme; DELETE FROM settings; INSERT INTO settings VALUES ('readerTheme', '\"sepia\"'); PRAGMA user_version = 3;");
+  raw.exec("DROP VIEW reading_activities; ALTER TABLE reading_sessions DROP COLUMN start_page; ALTER TABLE reading_sessions DROP COLUMN end_page; DROP TABLE summaries; DROP TABLE quotes; DROP TABLE vocabulary; DROP TABLE book_reviews; ALTER TABLE notes DROP COLUMN title; ALTER TABLE notes DROP COLUMN color; DROP TABLE chapters; DROP TABLE read_pages; ALTER TABLE books DROP COLUMN chapters_imported; DROP TABLE custom_themes; ALTER TABLE books DROP COLUMN reading_theme; DELETE FROM settings; INSERT INTO settings VALUES ('readerTheme', '\"sepia\"'); PRAGMA user_version = 3;");
   await migrate(db);
   assert.equal((await loadSettings(db)).readingTheme, 'warm-paper');
 });
@@ -581,7 +587,7 @@ test('önceki sürümden geçişte veriler korunur, kalınan sayfaya kadarı oku
   assert.ok(a.status === 'added' && b.status === 'added');
   await savePosition(db, a.book.id, 7, 0.5, 1);
   await addNote(db, a.book.id, { pageNumber: 3, title: '', content: 'notum', color: null, selectedText: null });
-  raw.exec('DROP TABLE summaries; DROP TABLE quotes; DROP TABLE vocabulary; DROP TABLE book_reviews; ALTER TABLE notes DROP COLUMN title; ALTER TABLE notes DROP COLUMN color; DROP TABLE chapters; DROP TABLE read_pages; ALTER TABLE books DROP COLUMN chapters_imported; PRAGMA user_version = 4;');
+  raw.exec('DROP VIEW reading_activities; ALTER TABLE reading_sessions DROP COLUMN start_page; ALTER TABLE reading_sessions DROP COLUMN end_page; DROP TABLE summaries; DROP TABLE quotes; DROP TABLE vocabulary; DROP TABLE book_reviews; ALTER TABLE notes DROP COLUMN title; ALTER TABLE notes DROP COLUMN color; DROP TABLE chapters; DROP TABLE read_pages; ALTER TABLE books DROP COLUMN chapters_imported; PRAGMA user_version = 4;');
   await migrate(db);
   assert.deepEqual(await listReadPages(db, a.book.id), [1, 2, 3, 4, 5, 6, 7]);
   assert.deepEqual(await listReadPages(db, b.book.id), []);
@@ -661,4 +667,32 @@ test('Kitap Masası: arama, süzme, örnek cümle, tarih ve özet metni', () => 
   assert.deepEqual(['31.2.2026', '1.1.2027', 'dün', '5.3'].map((d) => parseDate(d, now)), [null, null, null, null]);
   const text = summariesText({ title: 'Kitap', author: 'Yazar' } as Book, [{ id: 's', bookId: 'k', title: 'Bir', content: 'İçerik', createdAt: now, updatedAt: now }]);
   assert.ok(text.startsWith('Kitap\nYazar') && text.includes('Bir\n31 Aralık 2026\n\nİçerik'));
+});
+
+test('okuma geçmişi kayıtlardan türetilir, eski kayıtları da gösterir', async () => {
+  const db = await freshDb();
+  const result = await importPdf(db, memoryFiles({ a: PDF }).files, { uri: 'a', name: 'a.pdf' });
+  assert.ok(result.status === 'added');
+  const id = result.book.id;
+  const types = async (book: string | null = id) => (await listActivities(db, book, 50)).map((a) => a.type).sort();
+  assert.deepEqual(await types(), ['added']);
+  const session = { bookId: id, endedAt: 9, duration: 30, pagesRead: 1, startPage: 3, endPage: 4 };
+  await insertSession(db, { ...session, id: 's2', startedAt: 8 });
+  await insertSession(db, { ...session, id: 's1', startedAt: 5, startPage: 2 });
+  await importOutline(db, id, [{ title: 'A', page: 1, depth: 0 }, { title: 'B', page: 2, depth: 0 }], 100);
+  await addNote(db, id, { pageNumber: 4, title: '', content: 'içerik', color: null, selectedText: null });
+  await updateBook(db, id, { readingStatus: 'completed' });
+  assert.deepEqual(await types(), ['added', 'chapters', 'completed', 'note', 'started']);
+  const list = await listActivities(db, null, 50);
+  assert.deepEqual([list.find((a) => a.type === 'started')!.createdAt, list.find((a) => a.type === 'started')!.pageNumber], [5, 2]);
+  assert.equal(list.find((a) => a.type === 'chapters')!.description, '2 bölüm');
+  assert.deepEqual([list.find((a) => a.type === 'note')!.pageNumber, list.find((a) => a.type === 'note')!.description], [4, 'içerik']);
+  assert.ok(list.every((a, i) => i === 0 || list[i - 1].createdAt >= a.createdAt));
+  assert.equal((await listActivities(db, null, 2)).length, 2);
+  await deleteMark(db, 'note', (await listNotes(db, id))[0].id);
+  assert.ok(!(await types()).includes('note'));
+  const now = new Date(2026, 2, 5, 12).getTime();
+  const day = 86_400_000;
+  const groups = groupByDay([now, now - 1000, now - day, now - 5 * day].map((createdAt) => ({ ...list[0], createdAt })), now);
+  assert.deepEqual(groups.map((g) => [g.title, g.data.length]), [['Bugün', 2], ['Dün', 1], ['28 Şubat 2026', 1]]);
 });

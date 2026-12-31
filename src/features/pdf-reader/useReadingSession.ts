@@ -7,16 +7,16 @@ import { useLibrary } from '../library/LibraryProvider';
 import { SessionTracker } from '../statistics/sessionTracker';
 
 /** Okuyucu açıkken oturum ölçer; arka planda ve üstüne başka ekran açılınca durur. Dönen işlev her etkileşimde çağrılır. */
-export function useReadingSession(bookId: string, initialPage: number) {
+export function useReadingSession(bookId: string, initialPages: number[]) {
   const { addSession } = useLibrary();
   const tracker = useRef<SessionTracker | null>(null);
-  const page = useRef(initialPage);
+  const pages = useRef(initialPages);
   const save = useRef(addSession);
   save.current = addSession;
 
   useFocusEffect(useCallback(() => {
     const start = () => {
-      tracker.current ??= new SessionTracker(page.current, Date.now());
+      tracker.current ??= new SessionTracker(pages.current, Date.now());
     };
     const stop = () => {
       const session = tracker.current?.finish(Date.now());
@@ -31,8 +31,8 @@ export function useReadingSession(bookId: string, initialPage: number) {
     };
   }, [bookId]));
 
-  return useCallback((nextPage?: number) => {
-    if (nextPage !== undefined) page.current = nextPage;
-    tracker.current?.activity(Date.now(), page.current);
+  return useCallback((visible?: number[]) => {
+    if (visible) pages.current = visible;
+    tracker.current?.activity(Date.now(), pages.current);
   }, []);
 }

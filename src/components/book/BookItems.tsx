@@ -3,12 +3,14 @@ import { router } from 'expo-router';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { STATUS_LABELS } from '../../constants/labels';
+import { percent } from '../../features/pdf-reader/scrub';
 import { useTheme } from '../../theme/ThemeProvider';
 import { spacing } from '../../theme/tokens';
 import type { Book } from '../../types/models';
 import { formatBytes } from '../../utils/format';
 import { Text } from '../common/Text';
-import { BookCover } from './BookCover';
+import { ProgressBar } from '../common/Progress';
+import { BookCover, CoverProgress } from './BookCover';
 
 export const openBook = (book: Book) => router.push({ pathname: '/book/[bookId]', params: { bookId: book.id } });
 
@@ -29,7 +31,10 @@ export function BookTile({ book, width, onPress = openBook, selected }: ItemProp
       accessibilityState={{ selected }}
       onPress={() => onPress(book)}
       style={({ pressed }) => [{ width, gap: 3, opacity: pressed || selected === false ? 0.6 : 1 }]}>
-      <BookCover book={book} width={width} />
+      <View>
+        <BookCover book={book} width={width} />
+        <CoverProgress book={book} />
+      </View>
       <Text variant="caption" numberOfLines={1} style={styles.tileTitle}>
         {book.title}
       </Text>
@@ -62,7 +67,9 @@ export function BookRow({ book, onPress = openBook, selected }: ItemProps) {
         </Text>
         <Text variant="small" tone="secondary">
           {STATUS_LABELS[book.readingStatus]} · {pageLabel(book)}
+          {book.readingStatus === 'reading' ? ` · ${percent(book.progress)}` : ''}
         </Text>
+        {book.readingStatus === 'reading' && <ProgressBar value={book.progress} />}
       </View>
       {book.isFavorite && <Ionicons name="heart" size={16} color={colors.accent} />}
       <Ionicons

@@ -28,9 +28,29 @@ export function BookCover({ book, width }: { book: Book; width: number }) {
   );
 }
 
+/** Kapağın altında okuma çizgisi; tamamlanan kitapta onay işareti. Üst öğenin tamamını kaplar. */
+export function CoverProgress({ book }: { book: Book }) {
+  if (book.readingStatus === 'completed') {
+    return (
+      <View style={styles.done}>
+        <Ionicons name="checkmark" size={12} color="#FFFFFF" />
+      </View>
+    );
+  }
+  if (book.readingStatus !== 'reading' || !book.progress) return null;
+  return (
+    <View style={styles.track}>
+      <View style={[styles.fill, { width: `${Math.round(book.progress * 100)}%` }]} />
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
   cover: { borderRadius: 6, overflow: 'hidden', justifyContent: 'space-between' },
   spine: { position: 'absolute', top: 0, bottom: 0, width: 1, backgroundColor: 'rgba(255,255,255,0.18)' },
   title: { color: '#F1E3C4', fontFamily: 'Georgia', fontWeight: '700' },
+  done: { position: 'absolute', right: 5, bottom: 5, width: 18, height: 18, borderRadius: 9, alignItems: 'center', justifyContent: 'center', backgroundColor: '#3E7D4F' },
+  track: { position: 'absolute', left: 6, right: 6, bottom: 6, height: 4, borderRadius: 2, overflow: 'hidden', backgroundColor: 'rgba(0,0,0,0.45)' },
+  fill: { height: '100%', backgroundColor: '#E9C46A' },
   footer: { alignItems: 'flex-end' },
 });

@@ -19,16 +19,17 @@ Her aşama test edilip yayınlandıktan sonra sıradakine geçilir. Var olan iş
 - Özet dışa aktarma .txt'dir; Markdown, JSON ve PDF Aşama 5'te bütün kayıtlar için eklenecek.
 - Veritabanı: 6. geçiş (`summaries`, `quotes`, `vocabulary`, `book_reviews`; `notes` için başlık ve renk). Yedeğe dahildir, eski yedekler açılır.
 
-## Aşama 3 — Kitaplık
+## Aşama 3 — Kitaplık (tamamlandı)
 
-- Var: raf, sırt, ızgara, liste; klasör; detay ekranı; favori; durum; bilgi düzenleme.
-- Eksik: detayda son okunma, bölüm sayısı, ilerleme, baştan başlama; etkinlik geçmişi (`reading_activities`).
+- Raf, sırt, ızgara, liste; kapaklarda okuma çizgisi, bitende onay işareti.
+- Detay ekranı: ilerleme, son okunma, bölüm sayısı, baştan başlama (kalınan yer, okumaya devam edilene kadar korunur), geçmiş.
+- Okuma geçmişi `reading_activities` görünümüdür: ayrı kayıt tutulmaz, not, alıntı, oturum gibi kayıtların tarihinden türetilir. Silinen kayıt geçmişten de çıkar.
+- Oturumlar başlangıç ve bitiş sayfasını tutar; çift sayfada iki sayfa da sayılır.
 
 ## Aşama 4 — İstatistik ve zamanlayıcı
 
 - Var: gerçek oturum ölçümü (arka planda durur), toplamlar, 7/30 günlük grafik, hedef, seri, en çok okunan.
-- Eksik: günlük ortalama, en uzun oturum, takvim, bitiş tahmini, zamanlayıcı, oturumun başlangıç/bitiş sayfası.
-- Bilinen eksik: çift sayfada oturumun `pagesRead` değeri açılım başına bir sayfa sayıyor.
+- Eksik: günlük ortalama, en uzun oturum, takvim, bitiş tahmini, zamanlayıcı.
 
 ## Aşama 5 — PDF araçları, dışa aktarma, yedek
 

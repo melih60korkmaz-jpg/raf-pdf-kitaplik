@@ -68,7 +68,7 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
   const { savePosition, update, themes } = useLibrary();
   const engine = useRef<EngineHandle>(null);
   const marks = useMarks(book.id);
-  const touch = useReadingSession(book.id, startPage);
+  const track = useReadingSession(book.id, [startPage]);
 
   const [page, setPage] = useState(startPage);
   const [pageCount, setPageCount] = useState(book.pageCount ?? 0);
@@ -104,6 +104,8 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
   const feedback = usePageFeedback();
   const dims = useWindowDimensions();
   const twoUp = settings.pageLayout === 'original' && settings.pageMode === 'paged' && (settings.twoPages || (settings.landscapeSpread && dims.width > dims.height));
+  /** Okuma etkinliği; sayfa verilirse o an görünen sayfalarla birlikte. */
+  const touch = (at?: number) => track(at === undefined ? undefined : spreadPages(spreadStart(at, twoUp), twoUp, pageCount || at));
   const theme = resolveTheme([...READING_THEMES, ...themes], book.readingTheme, settings.readingTheme);
   const options: ReaderOptions = {
     page: startPage,

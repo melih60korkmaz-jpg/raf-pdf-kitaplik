@@ -13,23 +13,6 @@ export function summarize(books: Book[]) {
   };
 }
 
-export interface Activity {
-  key: string;
-  type: 'added' | 'opened' | 'completed';
-  at: number;
-  book: Book;
-}
-
-export function recentActivities(books: Book[], limit = 5): Activity[] {
-  const events: Activity[] = [];
-  for (const book of books) {
-    events.push({ key: `a-${book.id}`, type: 'added', at: book.addedAt, book });
-    if (book.lastOpenedAt) events.push({ key: `o-${book.id}`, type: 'opened', at: book.lastOpenedAt, book });
-    if (book.completedAt) events.push({ key: `c-${book.id}`, type: 'completed', at: book.completedAt, book });
-  }
-  return events.sort((a, b) => b.at - a.at).slice(0, limit);
-}
-
 /** Ana sayfada "devam et" için: en son açılan, yoksa "Okunuyor" işaretli en yeni kitap. */
 export function continueBook(books: Book[]): Book | null {
   const candidates = books.filter((b) => b.readingStatus !== 'completed');

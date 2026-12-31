@@ -3,34 +3,31 @@ import { router } from 'expo-router';
 import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 
 import { BookCover } from '../../components/book/BookCover';
-import { BookTile, openBook } from '../../components/book/BookItems';
+import { BookTile } from '../../components/book/BookItems';
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { EmptyState } from '../../components/common/EmptyState';
 import { ProgressBar, ProgressRing } from '../../components/common/Progress';
 import { Screen } from '../../components/common/Screen';
 import { Text } from '../../components/common/Text';
+import { ActivityRow } from '../../components/history/ActivityRow';
+import { useActivities } from '../../features/history/useActivities';
 import { useLibrary } from '../../features/library/LibraryProvider';
 import { useSettings } from '../../features/settings/SettingsProvider';
 import { formatDuration, readingSummary } from '../../features/statistics/reading';
-import { continueBook, recentActivities, summarize, type Activity } from '../../features/statistics/summary';
+import { continueBook, summarize } from '../../features/statistics/summary';
 import { fileUri } from '../../services/storage/bookFiles';
 import { useResponsive } from '../../hooks/useResponsive';
 import { useTheme } from '../../theme/ThemeProvider';
 import { spacing } from '../../theme/tokens';
-import { formatDate, greetingFor, initials } from '../../utils/format';
-
-const ACTIVITY = {
-  added: { icon: 'add-circle-outline', label: 'Kitaplığa eklendi' },
-  opened: { icon: 'book-outline', label: 'Okundu' },
-  completed: { icon: 'checkmark-circle-outline', label: 'Tamamlandı' },
-} as const satisfies Record<Activity['type'], object>;
+import { greetingFor, initials } from '../../utils/format';
 
 export default function Home() {
   const { books, sessions } = useLibrary();
   const { settings } = useSettings();
   const { colors } = useTheme();
   const { isTablet } = useResponsive();
+  const activities = useActivities(null, 5);
   const current = continueBook(books);
   const { reading, completed } = summarize(books);
   const name = settings.userName.trim();
@@ -137,19 +134,10 @@ export default function Home() {
         <View style={styles.section}>
           <Text variant="title">Son aktiviteler</Text>
           <Card style={styles.activities}>
-            {recentActivities(books).map((activity) => (
-              <Pressable key={activity.key} accessibilityRole="button" onPress={() => openBook(activity.book)} style={styles.activity}>
-                <Ionicons name={ACTIVITY[activity.type].icon} size={20} color={colors.accent} />
-                <View style={styles.flex}>
-                  <Text variant="caption" numberOfLines={1}>
-                    {activity.book.title}
-                  </Text>
-                  <Text variant="small" tone="secondary">
-                    {ACTIVITY[activity.type].label} · {formatDate(activity.at)}
-                  </Text>
-                </View>
-              </Pressable>
+            {activities?.map((activity) => (
+              <ActivityRow key={activity.id} activity={activity} title={books.find((b) => b.id === activity.bookId)?.title} />
             ))}
+            <Button label="Okuma geçmişi" icon="time-outline" variant="secondary" onPress={() => router.push('/history')} />
           </Card>
         </View>
       )}
@@ -167,6 +155,5 @@ const styles = StyleSheet.create({
   continueInfo: { flex: 1, gap: spacing.sm, justifyContent: 'center' },
   shelf: { gap: spacing.md },
   goal: { flexDirection: 'row', alignItems: 'center', gap: spacing.lg },
-  activities: { gap: spacing.md },
-  activity: { flexDirection: 'row', alignItems: 'center', gap: spacing.md, minHeight: 36 },
+  activities: { gap: spacing.sm },
 });

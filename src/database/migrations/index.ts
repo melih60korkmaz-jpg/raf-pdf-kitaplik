@@ -173,6 +173,27 @@ const MIGRATIONS: string[] = [
   CREATE INDEX idx_quotes_book ON quotes(book_id);
   CREATE INDEX idx_vocabulary_book ON vocabulary(book_id);
   `,
+  // 7: oturumun başladığı ve bittiği sayfa; okuma geçmişi. Geçmiş ayrıca yazılmaz: tarih ve sayfa
+  // kayıtların kendisindedir. Böylece eski kayıtlar da görünür ve silinen kaydın izi kalmaz.
+  `
+  ALTER TABLE reading_sessions ADD COLUMN start_page INTEGER;
+  ALTER TABLE reading_sessions ADD COLUMN end_page INTEGER;
+  CREATE VIEW reading_activities (id, book_id, type, page_number, description, created_at) AS
+    SELECT 'added:' || id, id, 'added', NULL, '', added_at FROM books
+    UNION ALL SELECT 'completed:' || id, id, 'completed', page_count, '', completed_at FROM books WHERE completed_at IS NOT NULL
+    UNION ALL SELECT 'started:' || book_id, book_id, 'started', start_page, '', MIN(started_at) FROM reading_sessions GROUP BY book_id
+    UNION ALL SELECT 'chapter:' || MIN(id), book_id, CASE COUNT(*) WHEN 1 THEN 'chapter' ELSE 'chapters' END,
+      CASE COUNT(*) WHEN 1 THEN MIN(start_page) END,
+      CASE COUNT(*) WHEN 1 THEN MIN(title) ELSE COUNT(*) || ' bölüm' END, created_at
+      FROM chapters GROUP BY book_id, created_at
+    UNION ALL SELECT 'note:' || id, book_id, 'note', page_number, CASE title WHEN '' THEN substr(content, 1, 200) ELSE title END, created_at FROM notes
+    UNION ALL SELECT 'quote:' || id, book_id, 'quote', page_number, substr(text, 1, 200), created_at FROM quotes
+    UNION ALL SELECT 'bookmark:' || id, book_id, 'bookmark', page_number, title, created_at FROM bookmarks
+    UNION ALL SELECT 'highlight:' || id, book_id, 'highlight', page_number, substr(selected_text, 1, 200), created_at FROM highlights
+    UNION ALL SELECT 'word:' || id, book_id, 'word', page_number, word, created_at FROM vocabulary
+    UNION ALL SELECT 'summary:' || id, book_id, 'summary', NULL, title, created_at FROM summaries
+    UNION ALL SELECT 'review:' || id, book_id, 'review', NULL, CASE rating WHEN 0 THEN '' ELSE rating || ' yıldız' END, created_at FROM book_reviews;
+  `,
 ];
 
 export async function migrate(db: SqlDb): Promise<void> {

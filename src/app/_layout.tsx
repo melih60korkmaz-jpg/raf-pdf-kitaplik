@@ -135,6 +135,7 @@ function Navigation() {
         <Stack.Screen name="reader/[bookId]" options={{ headerShown: false, gestureEnabled: false }} />
         <Stack.Screen name="desk/[bookId]/index" options={{ title: 'Kitap Masası' }} />
         <Stack.Screen name="desk/[bookId]/[section]" options={{ title: '' }} />
+        <Stack.Screen name="history" options={{ title: 'Okuma geçmişi' }} />
         <Stack.Screen name="quotes" options={{ title: 'Alıntılarım' }} />
         <Stack.Screen name="words" options={{ title: 'Kelime defterim' }} />
         <Stack.Screen name="folder/[folderId]" options={{ title: '' }} />

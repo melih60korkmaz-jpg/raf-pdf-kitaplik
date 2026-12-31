@@ -3,7 +3,7 @@ import { listChapters, listReadPages, markPagesRead } from '../../database/repos
 import { DESK_KINDS, listRecords, saveRecord, type DeskKind } from '../../database/repositories/deskRepository.ts';
 import { listFolders } from '../../database/repositories/folderRepository.ts';
 import { listBookmarks, listHighlights, listNotes } from '../../database/repositories/marksRepository.ts';
-import { listSessions } from '../../database/repositories/sessionRepository.ts';
+import { insertSession, listSessions } from '../../database/repositories/sessionRepository.ts';
 import { listThemes, saveTheme } from '../../database/repositories/themeRepository.ts';
 import { parseHex } from '../pdf/readingTheme.ts';
 import type { SqlDb } from '../../database/types.ts';
@@ -97,9 +97,7 @@ export async function restoreRecords(db: SqlDb, manifest: Manifest): Promise<{ a
   }
   for (const id of restored) await markPagesRead(db, id, manifest.readPages?.[id] ?? [], manifest.createdAt);
   for (const s of manifest.sessions.filter((x) => restored.has(x.bookId))) {
-    await run('INSERT OR IGNORE INTO reading_sessions VALUES (?,?,?,?,?,?)', [
-      s.id, s.bookId, s.startedAt, s.endedAt, s.duration, s.pagesRead,
-    ]);
+    await insertSession(db, s);
   }
   const restoreDesk = async <K extends DeskKind>(kind: K) => {
     for (const record of manifest.desk?.[kind] ?? []) if (restored.has(record.bookId)) await saveRecord(db, kind, record);

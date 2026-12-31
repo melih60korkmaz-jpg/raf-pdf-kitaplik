@@ -1,5 +1,5 @@
-import { router, Stack, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import { Alert, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { BookCover } from '../../components/book/BookCover';
@@ -8,8 +8,14 @@ import { Card } from '../../components/common/Card';
 import { Chip } from '../../components/common/Chip';
 import { EmptyState } from '../../components/common/EmptyState';
 import { IconButton } from '../../components/common/IconButton';
+import { ProgressBar } from '../../components/common/Progress';
 import { Text } from '../../components/common/Text';
+import { ActivityRow } from '../../components/history/ActivityRow';
 import { STATUS_LABELS, STATUS_ORDER, UNKNOWN_AUTHOR } from '../../constants/labels';
+import { deskCounts, type DeskCounts } from '../../database/repositories/deskRepository';
+import { useActivities } from '../../features/history/useActivities';
+import { useDatabase } from '../../features/library/DatabaseContext';
+import { percent } from '../../features/pdf-reader/scrub';
 import { formatDuration } from '../../features/statistics/reading';
 import { FolderPicker } from '../../components/library/FolderPicker';
 import { folderPath } from '../../features/library/folders';
@@ -33,6 +39,10 @@ export default function BookDetailRoute() {
 function BookDetail({ book }: { book: Book }) {
   const { update, remove, folders, moveBooks, sessions } = useLibrary();
   const readSeconds = sessions.filter((s) => s.bookId === book.id).reduce((sum, s) => sum + s.duration, 0);
+  const db = useDatabase();
+  const [counts, setCounts] = useState<DeskCounts | null>(null);
+  useFocusEffect(useCallback(() => void deskCounts(db, book.id).then(setCounts, () => {}), [db, book.id]));
+  const activities = useActivities(book.id, 4);
   const [picking, setPicking] = useState(false);
   const { colors } = useTheme();
   const { padding, isTablet } = useResponsive();
@@ -93,11 +103,29 @@ function BookDetail({ book }: { book: Book }) {
           )}
         </View>
 
+        {!!book.lastOpenedAt && !!book.pageCount && (
+          <View style={styles.progress}>
+            <ProgressBar value={book.progress} />
+            <Text variant="caption" tone="secondary" style={styles.center}>
+              Sayfa {book.lastReadPage} / {book.pageCount} · {percent(book.progress)}
+            </Text>
+          </View>
+        )}
+
         {!fileMissing && (
           <Button
             label={book.lastOpenedAt ? `Okumaya devam et · sayfa ${book.lastReadPage}` : 'Oku'}
             icon="book-outline"
             onPress={() => router.push({ pathname: '/reader/[bookId]', params: { bookId: book.id } })}
+          />
+        )}
+
+        {!fileMissing && !!book.lastOpenedAt && book.lastReadPage > 1 && (
+          <Button
+            label="Baştan başla"
+            icon="refresh"
+            variant="secondary"
+            onPress={() => router.push({ pathname: '/reader/[bookId]', params: { bookId: book.id, page: '1' } })}
           />
         )}
 
@@ -152,7 +180,16 @@ function BookDetail({ book }: { book: Book }) {
           <Info label="Dosya boyutu" value={formatBytes(book.fileSize)} />
           <Info label="Sayfa sayısı" value={book.pageCount ? String(book.pageCount) : 'Henüz hesaplanmadı'} />
           <Info label="Eklenme" value={formatDate(book.addedAt)} />
-          <Info label="Okuma süresi" value={formatDuration(readSeconds)} />
+          <Info label="Son okunma" value={book.lastOpenedAt ? formatDate(book.lastOpenedAt) : 'Henüz okunmadı'} />
+          <Info label="Bölüm sayısı" value={counts?.chapters ? String(counts.chapters) : book.chaptersImported ? 'Yok' : 'Kitap açılınca belirlenir'} />
+          <Info label="Toplam okuma süresi" value={readSeconds ? formatDuration(readSeconds) : 'Yok'} />
+          {book.completedAt && <Info label="Tamamlanma" value={formatDate(book.completedAt)} />}
+        </Card>
+
+        <Card style={styles.history}>
+          <Text variant="heading">Geçmiş</Text>
+          {activities?.map((activity) => <ActivityRow key={activity.id} activity={activity} />)}
+          <Button label="Bütün geçmiş" icon="time-outline" variant="secondary" onPress={() => router.push({ pathname: '/history', params: { bookId: book.id } })} />
         </Card>
 
         {fileMissing && (
@@ -183,6 +220,8 @@ const styles = StyleSheet.create({
   hero: { alignItems: 'center', gap: spacing.sm },
   center: { textAlign: 'center' },
   block: { gap: spacing.md },
+  progress: { gap: spacing.xs },
+  history: { gap: spacing.sm },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.sm },
   info: { flexDirection: 'row', justifyContent: 'space-between', gap: spacing.md },
   input: { borderWidth: 1, borderRadius: radius.md, padding: spacing.md, fontSize: 16 },

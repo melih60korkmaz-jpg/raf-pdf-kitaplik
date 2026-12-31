@@ -4,7 +4,7 @@ import { ImageBackground, Pressable, StyleSheet, Text, View } from 'react-native
 import { spineWidth } from '../../features/library/shelfLayout';
 import { useTheme } from '../../theme/ThemeProvider';
 import type { Book, Collection } from '../../types/models';
-import { BookCover, coverColorFor } from '../book/BookCover';
+import { BookCover, CoverProgress, coverColorFor } from '../book/BookCover';
 
 const BACK = require('../../../assets/wood-back.png');
 const PLANK = require('../../../assets/wood-plank.png');
@@ -119,6 +119,7 @@ export function CoverShelfRow({ items, width, height, selected, onFolder, onBook
                 <View style={styles.face}>
                   <BookCover book={item.book} width={width} />
                   <View style={styles.hinge} />
+                  <CoverProgress book={item.book} />
                 </View>
               ) : (
                 <FolderCrate books={item.books} width={width} height={height} />

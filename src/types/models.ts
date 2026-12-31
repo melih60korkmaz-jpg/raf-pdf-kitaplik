@@ -124,6 +124,19 @@ export interface BookReview {
   updatedAt: number;
 }
 
+export type ActivityType =
+  | 'added' | 'started' | 'completed' | 'chapter' | 'chapters' | 'note' | 'quote' | 'bookmark' | 'highlight' | 'word' | 'summary' | 'review';
+
+/** Okuma geçmişi satırı; kayıtlardan türetilir (`reading_activities` görünümü). */
+export interface Activity {
+  id: string;
+  bookId: string;
+  type: ActivityType;
+  pageNumber: number | null;
+  description: string;
+  createdAt: number;
+}
+
 export interface ReadingSession {
   id: string;
   bookId: string;
@@ -132,6 +145,9 @@ export interface ReadingSession {
   /** saniye */
   duration: number;
   pagesRead: number;
+  /** Eski sürümde ölçülen oturumlarda bilinmez. */
+  startPage: number | null;
+  endPage: number | null;
 }
 
 /** Raf klasörü; `parentId` doluysa başka bir klasörün içindedir. */
