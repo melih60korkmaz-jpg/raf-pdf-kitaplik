@@ -1,16 +1,20 @@
 // Okuyucu: dikey kaydırma veya sayfa sayfa görünüm, yalnızca yakındaki sayfalar bellekte tutulur.
 import type { EngineHighlight, OutlineItem, ReaderOptions, SearchMatch } from '../protocol.ts';
+import { frameColor, isDarkTheme, mix, toRgb } from '../readingTheme.ts';
 import { neighborSpread, spreadPages, spreadStart } from '../spreads.ts';
 import { layoutLines, type TextLine, type TextPiece } from '../textLines.ts';
 import { findAll } from '../textMatch.ts';
 import { Curl } from './curl.ts';
 import { fail, openDocument, post } from './document.ts';
 import { PageView, type Marks } from './pageView.ts';
+import { Reflow } from './reflow.ts';
 import { STYLES } from './styles.ts';
 
 const MAX_ZOOM = 4;
 const KEEP = 7;
 const SEARCH_LIMIT = 200;
+/** Tema değişiminde yeniden çizmemek için saklanan özgün tuvallerin toplam pikseli (yaklaşık 48 MB). */
+const SPARE_PIXELS = 12_000_000;
 
 let pdf: any = null;
 let submitPassword: ((value: string) => void) | null = null;
@@ -25,6 +29,7 @@ let column: HTMLDivElement | null = null;
 let holders: HTMLDivElement[] = [];
 let observer: IntersectionObserver | null = null;
 const near = new Set<number>();
+let reflow: Reflow | null = null;
 let queue = Promise.resolve();
 let searchRun = 0;
 let positionTimer: ReturnType<typeof setTimeout>;
@@ -60,6 +65,17 @@ function trim(protect: Set<number>) {
   }
 }
 
+/** Özgün tuvaller yakındaki sayfalardan başlayarak sınırlı bellekte tutulur. */
+function trimSpares() {
+  let total = 0;
+  const byDistance = [...views.entries()].sort(([a], [b]) => Math.abs(a - current) - Math.abs(b - current));
+  for (const [, item] of byDistance) {
+    if (!item.spare) continue;
+    if (total + item.spare > SPARE_PIXELS) item.dropSpare();
+    else total += item.spare;
+  }
+}
+
 /** Sayfaları sırayla işler; aynı anda birden çok büyük tuval oluşmaz. */
 function enqueue(page: number, paged: boolean, wanted: () => boolean) {
   const item = view(page);
@@ -72,7 +88,8 @@ function enqueue(page: number, paged: boolean, wanted: () => boolean) {
       const width = pageWidth(page, paged);
       sizeHolder(item.element.parentElement, page, width);
       // Bellekteki sayfa yeniden takıldıysa işaretler güncel konumla yeniden çizilir.
-      if (!(await item.render(pdf, width, marks))) item.drawMarks(marks);
+      if (!(await item.render(pdf, width, marks, () => options.theme))) item.drawMarks(marks);
+      trimSpares();
       if (item.hasText !== null) post({ type: 'rendered', page, hasText: item.hasText });
     } catch (error) {
       fail(error);
@@ -298,11 +315,6 @@ function startCurl(delta: 1 | -1, lift: number): boolean {
   const backImage = behind?.snapshot()?.image ?? null;
   if (!shot || (book && !backImage)) return false;
 
-  // Duran sayfanın CSS rengiyle aynı ton; aksi halde çevirme başlarken renk sıçrar.
-  const sepia = options.theme === 'sepia';
-  const tint: [number, number, number] = options.paper
-    ? sepia ? [0.951, 0.906, 0.827] : [0.968, 0.945, 0.898]
-    : sepia ? [0.965, 0.925, 0.839] : [1, 1, 1];
   // Açık kitapta soldaki yaprak sağdakinin aynası gibi döner.
   const mirror = book ? (half === 0) !== rtl : rtl;
   curl.start(
@@ -316,7 +328,7 @@ function startCurl(delta: 1 | -1, lift: number): boolean {
       pageWidth: shot.box.width,
     },
     mirror,
-    tint,
+    toRgb(options.theme.background),
     options.paper,
     backImage,
   );
@@ -387,6 +399,7 @@ function stopCurl() {
 }
 
 function turn(delta: 1 | -1) {
+  if (reflow) return void reflow.turn(delta);
   flush?.();
   const target = neighbor(delta);
   if (turning || target === null) return settle();
@@ -420,6 +433,7 @@ let layoutHeight = 0;
 
 /** Araç çubukları açılıp kapanınca yalnızca yükseklik değişir; sayfa boyutu aynıysa yeniden kurulmaz. */
 function onResize() {
+  if (reflow) return reflow.relayout();
   const heightMatters = options.fit === 'page' && window.innerHeight !== layoutHeight;
   if (window.innerWidth === layoutWidth && !heightMatters) return;
   // Sayfa içindeki konum oran olarak korunur.
@@ -440,17 +454,54 @@ function build() {
   for (const item of views.values()) item.element.remove();
   stage.className = options.mode;
   stage.scrollLeft = 0;
+  reflow?.close();
+  reflow = null;
+  if (options.layout === 'reflow') {
+    stage.className = 'paged';
+    // Özgün sayfaların tuvalleri bu görünümde gerekmez.
+    trimAll();
+    reflow = new Reflow({
+      pdf, marks, lines: textLines,
+      options: () => options,
+      onPage: (page) => {
+        current = page;
+        reportPosition();
+      },
+      onTurn: () => post({ type: 'turn' }),
+      onRendered: (page, hasText) => post({ type: 'rendered', page, hasText }),
+      onError: fail,
+    });
+    stage.replaceChildren(reflow.element);
+    void reflow.open(current);
+    return;
+  }
   if (options.mode === 'paged') buildPaged();
   else buildScroll();
 }
 
+function trimAll() {
+  for (const item of views.values()) item.release();
+  views.clear();
+}
+
 function applyLook() {
-  document.body.className = [options.theme, options.paper ? 'paper' : '', options.direction === 'rtl' ? 'rtl' : ''].join(' ').trim();
+  const { theme } = options;
+  const dark = isDarkTheme(theme);
+  const set = (name: string, value: string) => document.documentElement.style.setProperty(name, value);
+  set('--page', theme.background);
+  set('--ink', theme.text);
+  set('--frame', frameColor(theme));
+  // Kenardaki sayfa yığını: zeminin koyu ve açık tonları.
+  set('--edge1', mix(theme.background, '#000000', dark ? 0.35 : 0.14));
+  set('--edge2', mix(theme.background, dark ? '#FFFFFF' : '#000000', 0.04));
+  set('--edge3', mix(theme.background, '#000000', dark ? 0.45 : 0.2));
+  document.body.className = [dark ? 'dark' : '', options.paper ? 'paper' : '', options.direction === 'rtl' ? 'rtl' : ''].join(' ').trim();
   stage.style.filter = options.brightness < 1 ? `brightness(${options.brightness})` : '';
 }
 
 /** Yakınlaştırır ve parmakların altındaki noktayı yerinde tutar. */
 function setZoom(zoom: number, x = window.innerWidth / 2, y = window.innerHeight / 2) {
+  if (reflow) return;
   const next = clamp(zoom, 1, MAX_ZOOM);
   const factor = next / options.zoom;
   if (Math.abs(factor - 1) < 0.01) return;
@@ -485,6 +536,7 @@ function bindGestures() {
   stage.addEventListener(
     'touchstart',
     (event) => {
+      if (reflow) return;
       if (event.touches.length === 2) {
         if (curling && !turning) buildPaged();
         const x = (event.touches[0].clientX + event.touches[1].clientX) / 2;
@@ -609,9 +661,12 @@ function bindGestures() {
       const text = selection?.toString().replace(/\s+/g, ' ').trim();
       const node = selection?.rangeCount ? selection.getRangeAt(0).startContainer : null;
       const element = node instanceof Element ? node : node?.parentElement;
-      const page = Number(element?.closest<HTMLElement>('.page')?.dataset.page);
+      const page = Number(element?.closest<HTMLElement>('[data-page]')?.dataset.page);
       const item = views.get(page);
-      if (text && item) {
+      if (text && page && reflow) {
+        hadSelection = true;
+        post({ type: 'selection', page, text, rects: [] });
+      } else if (text && item) {
         hadSelection = true;
         // Seçim sayfayı aşıyorsa başladığı sayfadaki kısım işaretlenir.
         const rects = item.normalize(selection!.getRangeAt(0).getClientRects()).filter((r) => r.y >= 0 && r.y < 1 && r.w < 0.99);
@@ -625,6 +680,7 @@ function bindGestures() {
 }
 
 function highlightAt(x: number, y: number): string | null {
+  if (reflow) return document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-id]')?.dataset.id ?? null;
   for (const [page, item] of views) {
     if (!item.element.isConnected) continue;
     const box = item.element.getBoundingClientRect();
@@ -638,7 +694,17 @@ function highlightAt(x: number, y: number): string | null {
   return null;
 }
 
-const redraw = () => views.forEach((item) => item.drawMarks(marks));
+const redraw = () => (reflow ? reflow.draw() : views.forEach((item) => item.drawMarks(marks)));
+
+/** Dosya ve düzen yeniden kurulmadan renkler değişir; özgün tuvali bırakılmış uzak sayfalar sonra çizilir. */
+function retheme() {
+  if (curling) buildPaged();
+  const nearest = [...views.entries()].sort(([a], [b]) => Math.abs(a - current) - Math.abs(b - current));
+  for (const [page, item] of nearest) {
+    if (!item.retheme(options.theme) && item.element.isConnected) enqueue(page, options.mode === 'paged', () => item.element.isConnected);
+  }
+  trimSpares();
+}
 
 const lineCache = new Map<number, TextLine[]>();
 
@@ -659,7 +725,7 @@ async function textLines(page: number): Promise<TextLine[]> {
     pieces.push({ text: item.str, x, y, width: item.width, height: Math.hypot(c, d) || item.height });
   }
   const lines = layoutLines(pieces);
-  if (lineCache.size > 12) lineCache.delete(lineCache.keys().next().value!);
+  if (lineCache.size > 16) lineCache.delete(lineCache.keys().next().value!);
   lineCache.set(page, lines);
   return lines;
 }
@@ -711,6 +777,7 @@ export const readerCommands = {
   },
   goTo(page: number) {
     const target = clamp(Math.round(page), 1, pdf.numPages);
+    if (reflow) return reflow.goTo(target);
     if (target === current) return;
     if (options.mode === 'paged') {
       flush?.();
@@ -733,18 +800,28 @@ export const readerCommands = {
     }
     reportPosition();
   },
-  next: () => (options.mode === 'paged' ? turn(1) : readerCommands.goTo(current + 1)),
-  previous: () => (options.mode === 'paged' ? turn(-1) : readerCommands.goTo(current - 1)),
+  next: () => (reflow || options.mode === 'paged' ? turn(1) : readerCommands.goTo(current + 1)),
+  previous: () => (reflow || options.mode === 'paged' ? turn(-1) : readerCommands.goTo(current - 1)),
   update(changes: Partial<ReaderOptions>) {
     if (!options) return;
-    const layout = (['mode', 'fit', 'spread', 'direction', 'paper'] as const).some(
+    const layout = (['layout', 'mode', 'direction', ...(options.layout === 'reflow' ? [] : (['fit', 'spread', 'paper'] as const))] as const).some(
       (key) => changes[key] !== undefined && changes[key] !== options[key],
     );
     // Sayfa sığdırma biçimi değişince yakınlaştırma sıfırlanır.
     if (changes.fit !== undefined && changes.fit !== options.fit) options.zoom = 1;
+    const recolored = !!changes.theme && JSON.stringify(changes.theme) !== JSON.stringify(options.theme);
+    const typeset = !!changes.text && JSON.stringify(changes.text) !== JSON.stringify(options.text);
+    if (recolored) flush?.();
     Object.assign(options, changes);
     applyLook();
-    if (layout && pdf) build();
+    if (layout && pdf) {
+      // Yeniden kurulumda saklı sayfalar eski renkleriyle takılmasın.
+      if (recolored) views.forEach((item) => item.retheme(options.theme));
+      build();
+    } else if (pdf && reflow) {
+      if (recolored) reflow.retheme(options.theme);
+      if (typeset) reflow.relayout();
+    } else if (pdf && recolored) retheme();
     reportPosition();
   },
   setHighlights(highlights: EngineHighlight[]) {
@@ -758,8 +835,10 @@ export const readerCommands = {
   },
   speak(page: number | null, text: string) {
     marks.speaking = page === null ? null : { page, text };
+    // Metin görünümünde sayfa henüz dizilmediyse önce oraya gidilir.
+    if (reflow && page !== null && !reflow.has(page)) return reflow.goTo(page);
     redraw();
-    if (page !== null && (options.mode !== 'paged' || startOf(page) !== startOf(current))) readerCommands.goTo(page);
+    if (page !== null && !reflow && (options.mode !== 'paged' || startOf(page) !== startOf(current))) readerCommands.goTo(page);
   },
   async search(query: string) {
     const run = ++searchRun;

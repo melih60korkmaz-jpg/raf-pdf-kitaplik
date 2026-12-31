@@ -78,6 +78,7 @@ export async function importPdf(
       collectionId: folderId,
       isFavorite: false,
       zoom: 1,
+      readingTheme: null,
     };
     await insertBook(db, book);
     keep = true;

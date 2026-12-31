@@ -11,6 +11,9 @@ export interface TextLine {
   text: string;
   /** Yeni paragraf, başlık veya ayrı blok bu satırla başlar. */
   paragraph: boolean;
+  /** Taban çizgisinin yeri ve yazı yüksekliği (PDF birimi). */
+  y?: number;
+  size?: number;
 }
 
 interface Line {
@@ -133,7 +136,7 @@ export function layoutLines(pieces: TextPiece[]): TextLine[] {
           Math.abs(line.height - above.height) > height * 0.25 ||
           above.right < right - (right - above.x) * 0.2;
       }
-      return { text: lineText(line), paragraph };
+      return { text: lineText(line), paragraph, y: line.y, size: line.height };
     });
   });
 }

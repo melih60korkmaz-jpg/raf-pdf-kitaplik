@@ -3,9 +3,11 @@ import { createContext, useCallback, useContext, useState, type ReactNode } from
 import * as folderRepository from '../../database/repositories/folderRepository';
 import { deleteBook, listBooks, savePosition as writePosition, setCover, updateBook, type BookChanges } from '../../database/repositories/bookRepository';
 import { insertSession, listSessions } from '../../database/repositories/sessionRepository';
+import * as themeRepository from '../../database/repositories/themeRepository';
 import type { SqlDb } from '../../database/types';
 import { importPdf, type ImportResult, type PickedFile } from '../../services/file-import/importPdf';
 import { bookFiles, saveCover } from '../../services/storage/bookFiles';
+import type { ReadingTheme } from '../../services/pdf/readingTheme';
 import type { Book, Collection, ReadingSession } from '../../types/models';
 import { DatabaseContext } from './DatabaseContext';
 
@@ -13,6 +15,10 @@ interface LibraryContextValue {
   books: Book[];
   folders: Collection[];
   sessions: ReadingSession[];
+  /** Kullanıcının oluşturduğu okuma temaları. */
+  themes: ReadingTheme[];
+  saveTheme(theme: ReadingTheme): Promise<void>;
+  removeTheme(id: string): Promise<void>;
   savePosition(id: string, page: number, progress: number, zoom: number): Promise<void>;
   addSession(session: ReadingSession): Promise<void>;
   /** Geri yükleme gibi toplu değişikliklerden sonra her şeyi yeniden okur. */
@@ -38,28 +44,47 @@ export function LibraryProvider({
   initial,
   initialFolders,
   initialSessions,
+  initialThemes,
   children,
 }: {
   db: SqlDb;
   initial: Book[];
   initialFolders: Collection[];
   initialSessions: ReadingSession[];
+  initialThemes: ReadingTheme[];
   children: ReactNode;
 }) {
   const [books, setBooks] = useState(initial);
   const [folders, setFolders] = useState(initialFolders);
   const [sessions, setSessions] = useState(initialSessions);
+  const [themes, setThemes] = useState(initialThemes);
   const reload = useCallback(async () => {
-    const [nextBooks, nextFolders, nextSessions] = await Promise.all([
+    const [nextBooks, nextFolders, nextSessions, nextThemes] = await Promise.all([
       listBooks(db),
       folderRepository.listFolders(db),
       listSessions(db),
+      themeRepository.listThemes(db),
     ]);
+    setThemes(nextThemes);
     setBooks(nextBooks);
     setFolders(nextFolders);
     setSessions(nextSessions);
   }, [db]);
 
+  const saveTheme = useCallback(
+    async (theme: ReadingTheme) => {
+      await themeRepository.saveTheme(db, theme);
+      await reload();
+    },
+    [db, reload],
+  );
+  const removeTheme = useCallback(
+    async (id: string) => {
+      await themeRepository.deleteTheme(db, id);
+      await reload();
+    },
+    [db, reload],
+  );
   const savePosition = useCallback(
     async (id: string, page: number, progress: number, zoom: number) => {
       await writePosition(db, id, page, progress, zoom);
@@ -159,7 +184,7 @@ export function LibraryProvider({
   );
 
   const value = {
-    books, folders, sessions, savePosition, addSession, reload, moveItems, removeItems,
+    books, folders, sessions, themes, saveTheme, removeTheme, savePosition, addSession, reload, moveItems, removeItems,
     createFolder, renameFolder, removeFolder, moveBooks, addCover, update, remove, importFile,
   };
   return (

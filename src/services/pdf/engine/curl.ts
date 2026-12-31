@@ -20,7 +20,7 @@ uniform vec2 dir;      // kıvrımın serbest kenara bakan yönü
 uniform float fold;    // silindir ekseninin dir boyunca konumu
 uniform float radius;
 uniform float mirror;  // sağdan sola okuma
-uniform vec3 tint;
+uniform vec3 sheetColor; // boş kâğıdın rengi; sayfa görüntüsü zaten temalıdır
 uniform vec2 binding;  // x: görüntünün cilde uzaklığı, y: cilt gölgesinin genişliği
 uniform float grain;   // 1: kâğıt dokusu ve cilt gölgesi
 const float PI = 3.14159265;
@@ -30,7 +30,7 @@ vec3 shade(vec3 color, vec2 p) {
   // Kâğıt lifi ve cilde doğru koyulaşma; düz sayfadaki CSS katmanıyla aynı görünüm.
   float noise = fract(sin(dot(floor(p * 1.5), vec2(12.9898, 78.233))) * 43758.5453);
   float spine = pow(1.0 - clamp((p.x + binding.x) / binding.y, 0.0, 1.0), 2.0);
-  return color * tint * (1.0 - grain * (0.035 * noise + 0.17 * spine));
+  return color * (1.0 - grain * (0.035 * noise + 0.17 * spine));
 }
 vec3 paper(vec2 p) {
   vec2 uv = p / page.zw;
@@ -39,7 +39,7 @@ vec3 paper(vec2 p) {
 }
 // Arka yüzde yazı soluk ve ters görünür.
 vec3 back(vec2 p, float light) {
-  if (book < 0.5) return mix(paper(p), tint, 0.9) * light;
+  if (book < 0.5) return (mix(paper(p), sheetColor, 0.9) + 0.07 * (1.0 - step(0.45, dot(sheetColor, vec3(0.333))))) * light;
   // Arka yüz, karşı tarafa yattığında düz okunacak biçimde aynalanır.
   vec2 uv = p / page.zw;
   if (mirror < 0.5) uv.x = 1.0 - uv.x;
@@ -53,10 +53,13 @@ void main() {
   vec2 x = at - vec2(left, page.y);
   float s = dot(x, dir) - fold;
 
-  vec3 shadow = vec3(0.16, 0.11, 0.05);
+  // Koyu kâğıtta gölge siyahtır ve daha belirgin düşer.
+  float night = 1.0 - step(0.45, dot(sheetColor, vec3(0.333)));
+  float depth = 1.0 + night;
+  vec3 shadow = vec3(0.16, 0.11, 0.05) * (1.0 - night);
   if (s > radius) {
     float reach = 1.0 - smoothstep(0.0, radius * 2.2, s - radius);
-    gl_FragColor = vec4(shadow, inside(x) ? 0.2 * reach * reach : 0.0);
+    gl_FragColor = vec4(shadow, inside(x) ? 0.2 * depth * reach * reach : 0.0);
   } else if (s > 0.0) {
     float angle = asin(s / radius);
     vec2 over = x + dir * (radius * (PI - angle) - s);
@@ -66,7 +69,7 @@ void main() {
       float light = 0.86 + 0.12 * cos(angle) + 0.05 * exp(-pow((s / radius - 0.55) * 4.0, 2.0));
       gl_FragColor = vec4(min(back(over, light), vec3(1.0)), 1.0);
     } else if (inside(under)) gl_FragColor = vec4(paper(under) * (1.0 - 0.28 * pow(s / radius, 3.0)), 1.0);
-    else gl_FragColor = vec4(shadow, inside(x) ? 0.2 : 0.0);
+    else gl_FragColor = vec4(shadow, inside(x) ? 0.2 * depth : 0.0);
   } else {
     vec2 flap = x + dir * (PI * radius - 2.0 * s);
     if (inside(flap)) {
@@ -76,7 +79,7 @@ void main() {
       // Kalkan yaprağın altındaki sayfaya düşen yumuşak gölge.
       float near = 1.0 - smoothstep(0.0, 36.0, length(max(max(-flap, flap - page.zw), 0.0)));
       if (inside(x)) gl_FragColor = vec4(paper(x) * (1.0 - 0.16 * near), 1.0);
-      else gl_FragColor = vec4(shadow, 0.14 * near);
+      else gl_FragColor = vec4(shadow, 0.14 * depth * near);
     }
   }
   gl_FragColor.rgb *= gl_FragColor.a;
@@ -137,7 +140,7 @@ export class Curl {
     }
     gl.uniform1i(gl.getUniformLocation(program, 'sheet'), 0);
     gl.uniform1i(gl.getUniformLocation(program, 'reverse'), 1);
-    for (const name of ['screen', 'ratio', 'page', 'dir', 'fold', 'radius', 'mirror', 'tint', 'grain', 'book', 'binding']) {
+    for (const name of ['screen', 'ratio', 'page', 'dir', 'fold', 'radius', 'mirror', 'sheetColor', 'grain', 'book', 'binding']) {
       this.uniforms[name] = gl.getUniformLocation(program, name);
     }
   }
@@ -147,7 +150,7 @@ export class Curl {
     return !!this.gl && !this.gl.isContextLost();
   }
 
-  start(sheet: Sheet, mirror: boolean, tint: [number, number, number], grain: boolean, reverse: HTMLCanvasElement | null) {
+  start(sheet: Sheet, mirror: boolean, sheetColor: [number, number, number], grain: boolean, reverse: HTMLCanvasElement | null) {
     const gl = this.gl!;
     this.sheet = sheet;
     this.book = !!reverse;
@@ -166,7 +169,7 @@ export class Curl {
     gl.uniform4f(this.uniforms.page, sheet.left, sheet.top, sheet.width, sheet.height);
     gl.uniform1f(this.uniforms.mirror, mirror ? 1 : 0);
     gl.uniform2f(this.uniforms.binding, sheet.fromSpine, sheet.pageWidth * 0.11);
-    gl.uniform3f(this.uniforms.tint, ...tint);
+    gl.uniform3f(this.uniforms.sheetColor, ...sheetColor);
     gl.uniform1f(this.uniforms.grain, grain ? 1 : 0);
   }
 

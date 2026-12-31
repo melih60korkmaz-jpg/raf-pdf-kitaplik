@@ -10,6 +10,7 @@ import { migrate } from '../database/migrations';
 import { listBooks } from '../database/repositories/bookRepository';
 import { listFolders } from '../database/repositories/folderRepository';
 import { listSessions } from '../database/repositories/sessionRepository';
+import { listThemes } from '../database/repositories/themeRepository';
 import { loadSettings } from '../database/repositories/settingsRepository';
 import { Onboarding } from '../components/common/Onboarding';
 import { CoverGenerator } from '../features/library/CoverGenerator';
@@ -17,6 +18,7 @@ import { LibraryProvider } from '../features/library/LibraryProvider';
 import { SettingsProvider, useSettings } from '../features/settings/SettingsProvider';
 import { cleanUpTempFiles } from '../services/storage/bookFiles';
 import { ThemeProvider, useTheme } from '../theme/ThemeProvider';
+import type { ReadingTheme } from '../services/pdf/readingTheme';
 import type { Book, Collection, ReadingSession, Settings } from '../types/models';
 
 SplashScreen.preventAutoHideAsync();
@@ -43,6 +45,7 @@ interface Boot {
   folders: Collection[];
   sessions: ReadingSession[];
   settings: Settings;
+  themes: ReadingTheme[];
 }
 
 /** Tema ve veritabanı hazır olmadan da görünebilen sade hata ekranı. */
@@ -75,10 +78,10 @@ export default function RootLayout() {
       } catch {
         // Temizlik yapılamaması açılışı engellemez.
       }
-      const [books, folders, sessions, settings] = await Promise.all([
-        listBooks(db), listFolders(db), listSessions(db), loadSettings(db),
+      const [books, folders, sessions, settings, themes] = await Promise.all([
+        listBooks(db), listFolders(db), listSessions(db), loadSettings(db), listThemes(db),
       ]);
-      setBoot({ db, books, folders, sessions, settings });
+      setBoot({ db, books, folders, sessions, settings, themes });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
     } finally {
@@ -97,7 +100,7 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <SettingsProvider db={boot.db} initial={boot.settings}>
         <ThemeProvider>
-          <LibraryProvider db={boot.db} initial={boot.books} initialFolders={boot.folders} initialSessions={boot.sessions}>
+          <LibraryProvider db={boot.db} initial={boot.books} initialFolders={boot.folders} initialSessions={boot.sessions} initialThemes={boot.themes}>
             <Navigation />
             <CoverGenerator />
           </LibraryProvider>

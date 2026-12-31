@@ -2,6 +2,8 @@ import { findByHash, insertBook, listBooks } from '../../database/repositories/b
 import { listFolders } from '../../database/repositories/folderRepository.ts';
 import { listBookmarks, listHighlights, listNotes } from '../../database/repositories/marksRepository.ts';
 import { listSessions } from '../../database/repositories/sessionRepository.ts';
+import { listThemes, saveTheme } from '../../database/repositories/themeRepository.ts';
+import { parseHex } from '../pdf/readingTheme.ts';
 import type { SqlDb } from '../../database/types.ts';
 import type { Manifest } from './backupFormat.ts';
 
@@ -11,6 +13,7 @@ export async function collectManifest(db: SqlDb, sizeOf: (path: string) => numbe
   const sessions = await listSessions(db);
   const manifest: Manifest = {
     version: 1, createdAt: Date.now(), folders, books: [], bookmarks: [], notes: [], highlights: [], sessions, files: [],
+    themes: await listThemes(db),
   };
   for (const book of books) {
     const size = sizeOf(book.filePath);
@@ -32,6 +35,12 @@ export async function collectManifest(db: SqlDb, sizeOf: (path: string) => numbe
  */
 export async function restoreRecords(db: SqlDb, manifest: Manifest): Promise<{ added: number; skipped: number }> {
   const run = (sql: string, params: (string | number | null)[]) => db.runAsync(sql, params);
+  const existingThemes = new Set((await listThemes(db)).map((t) => t.id));
+  for (const theme of manifest.themes ?? []) {
+    const background = parseHex(String(theme.background));
+    const text = parseHex(String(theme.text));
+    if (!existingThemes.has(theme.id) && background && text) await saveTheme(db, { ...theme, background, text });
+  }
   const existingFolders = new Set((await listFolders(db)).map((f) => f.id));
   for (const f of manifest.folders) {
     if (!existingFolders.has(f.id)) {

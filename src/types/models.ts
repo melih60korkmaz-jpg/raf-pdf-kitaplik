@@ -22,6 +22,8 @@ export interface Book {
   isFavorite: boolean;
   /** Okuyucuda son kullanılan yakınlaştırma; 1 = sığdırılmış. */
   zoom: number;
+  /** Bu kitaba özel okuma teması; null ise genel tema. */
+  readingTheme: string | null;
 }
 
 export interface Bookmark {
@@ -81,8 +83,15 @@ export interface Settings {
   dailyGoalMinutes: number;
   /** shelf: rafta ön kapaklar, spines: rafta sırtlar. */
   libraryView: 'shelf' | 'spines' | 'grid' | 'list';
-  /** Okuyucu çerçevesinin teması; PDF içeriği ters çevrilmez. */
-  readerTheme: 'auto' | 'light' | 'dark' | 'sepia';
+  /** Genel okuma teması (hazır veya özel tema kimliği). */
+  readingTheme: string;
+  /** reflow: PDF'in metni ekrana göre yeniden dizilir. */
+  pageLayout: 'original' | 'reflow';
+  textSize: number;
+  lineHeight: number;
+  paragraphGap: number;
+  textMargin: number;
+  textWidth: number;
   pageMode: 'scroll' | 'paged';
   pageDirection: 'ltr' | 'rtl';
   pageTransition: 'curl' | 'slide' | 'none';

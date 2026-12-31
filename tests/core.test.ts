@@ -7,7 +7,11 @@ import { migrate } from '../src/database/migrations/index.ts';
 import { deleteBook, listBooks, savePosition, setCover, updateBook } from '../src/database/repositories/bookRepository.ts';
 import { createFolder, deleteFolder, listFolders, moveBooks, moveFolders } from '../src/database/repositories/folderRepository.ts';
 import { DEFAULT_SETTINGS, loadSettings, saveSetting } from '../src/database/repositories/settingsRepository.ts';
+import { deleteTheme, listThemes, saveTheme } from '../src/database/repositories/themeRepository.ts';
 import type { SqlDb } from '../src/database/types.ts';
+import { analyzePage, type Quad } from '../src/services/pdf/pageAnalysis.ts';
+import { contrast, isDarkTheme, parseHex, readability, READING_THEMES, resolveTheme } from '../src/services/pdf/readingTheme.ts';
+import type { Book } from '../src/types/models.ts';
 import { booksUnder, childFolders, folderNameError, folderPath } from '../src/features/library/folders.ts';
 import { queryBooks } from '../src/features/library/query.ts';
 import { coverGrid, packShelves, spineWidth } from '../src/features/library/shelfLayout.ts';
@@ -164,7 +168,7 @@ test('ayarlar kalıcı; bozuk değer varsayılana döner', async () => {
 test('kitaplık sorgusu ve özetler', () => {
   const base = {
     filePath: '', fileSize: 10, contentHash: '', pageCount: null, coverUri: null, lastReadPage: 1, progress: 0,
-    completedAt: null, collectionId: null, zoom: 1,
+    completedAt: null, collectionId: null, zoom: 1, readingTheme: null,
   };
   const books = [
     { ...base, id: '1', title: 'Zeytin', author: 'Ömer', addedAt: 1, lastOpenedAt: 9, readingStatus: 'reading' as const, isFavorite: false },
@@ -430,4 +434,79 @@ test('ön kapaklı raf: telefonda dört eşit sütun ekrana tam sığar', () => 
     assert.equal(packShelves(Array(columns + 1).fill(0), () => width, screen - 28, 12).length, 2);
   }
   assert.equal(coverGrid(390, 14, 12).columns, 4);
+});
+
+test('okuma temaları: renk, karşıtlık ve kitap/genel öncelik', async () => {
+  assert.equal(parseHex('#abc'), '#AABBCC');
+  assert.equal(parseHex('f4ebdd'), '#F4EBDD');
+  assert.equal(parseHex('#12345'), null);
+  assert.equal(Math.round(contrast('#000000', '#FFFFFF')), 21);
+  assert.equal(readability({ background: '#FFFFFF', text: '#EEEEEE' }), 'poor');
+  assert.ok(READING_THEMES.length === 8 && READING_THEMES.every((t) => readability(t) === 'good'));
+  assert.deepEqual(READING_THEMES.filter(isDarkTheme).map((t) => t.id), ['forest-dark', 'midnight']);
+  assert.equal(resolveTheme(READING_THEMES, 'sage', 'midnight').id, 'sage');
+  assert.equal(resolveTheme(READING_THEMES, 'silinmiş', 'midnight').id, 'midnight');
+  assert.equal(resolveTheme(READING_THEMES, null, 'silinmiş').id, 'white');
+
+  const db = await freshDb();
+  for (let i = 0; i < 12; i++) await saveTheme(db, { id: `t${i}`, name: `Tema ${i}`, background: '#112233', text: '#FFFFFF' }, i);
+  await saveTheme(db, { id: 't3', name: 'Yeni ad', background: '#000000', text: '#FFFFFF' });
+  const themes = await listThemes(db);
+  assert.equal(themes.length, 12);
+  assert.deepEqual(themes[3], { id: 't3', name: 'Yeni ad', background: '#000000', text: '#FFFFFF', custom: true });
+
+  const result = await importPdf(db, memoryFiles({ a: PDF }).files, { uri: 'a', name: 'a.pdf' });
+  assert.ok(result.status === 'added');
+  await updateBook(db, result.book.id, { readingTheme: 't3' });
+  await saveSetting(db, 'readingTheme', 't3');
+  const manifest = await collectManifest(db, () => 4);
+  await deleteTheme(db, 't3');
+  assert.equal((await listBooks(db))[0].readingTheme, null);
+  assert.equal((await loadSettings(db)).readingTheme, 'white');
+
+  const other = await freshDb();
+  await restoreRecords(other, manifest);
+  assert.equal((await listThemes(other)).length, 12);
+  assert.equal((await listBooks(other))[0].readingTheme, 't3');
+  // Tema bilgisi olmayan eski yedek de açılır.
+  const old = await freshDb();
+  delete manifest.themes;
+  delete (manifest.books[0] as Partial<Book>).readingTheme;
+  assert.deepEqual(await restoreRecords(old, manifest), { added: 1, skipped: 0 });
+});
+
+test('eski okuma teması ayarı yeni temaya taşınır', async () => {
+  const raw = new DatabaseSync(':memory:');
+  const db = openDb(raw);
+  await migrate(db);
+  raw.exec("DROP TABLE custom_themes; ALTER TABLE books DROP COLUMN reading_theme; DELETE FROM settings; INSERT INTO settings VALUES ('readerTheme', '\"sepia\"'); PRAGMA user_version = 3;");
+  await migrate(db);
+  assert.equal((await loadSettings(db)).readingTheme, 'warm-paper');
+});
+
+test('sayfa çözümleme: metin, koyu sayfa, tarama, taramada fotoğraf ve tam sayfa resim', () => {
+  const [w, h] = [300, 430];
+  const page = (paint: (x: number, y: number) => number[]) => {
+    const data = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < w * h; i++) data.set([...paint(i % w, Math.floor(i / w)), 255], i * 4);
+    return data;
+  };
+  const text = (x: number, y: number) => x > 30 && x < 270 && y % 12 < 6 && x % 5 < 3;
+  const noise = (x: number, y: number) => [40 + ((x * 7 + y * 3) % 150), 60 + ((x * 3 + y * 11) % 120), 90 + ((x * 5 + y) % 130)];
+  const full: Quad[] = [[0, 0, 0, 1, 1, 0]];
+  const white = analyzePage(page((x, y) => (text(x, y) ? [0, 0, 0] : [255, 255, 255])), w, h, []);
+  assert.deepEqual([white.kind, white.dark, white.high], ['text', false, [1, 1, 1]]);
+  assert.equal(analyzePage(page((x, y) => (text(x, y) ? [240, 240, 240] : [20, 20, 26])), w, h, []).dark, true);
+  const paper = [236, 226, 201];
+  const scan = analyzePage(page((x, y) => (text(x, y) ? [60, 50, 45] : paper)), w, h, full);
+  assert.deepEqual([scan.kind, scan.keep.length], ['scan', 0]);
+  const inPhoto = (x: number, y: number) => x > 60 && x < 240 && y > 150 && y < 290;
+  const mixed = analyzePage(page((x, y) => (inPhoto(x, y) ? noise(x, y) : text(x, y) && !(y > 140 && y < 300) ? [60, 50, 45] : paper)), w, h, full);
+  assert.deepEqual([mixed.kind, mixed.keep.length], ['scan', 1]);
+  assert.ok(Math.abs(mixed.keep[0][0] * w - 61) < 3 && Math.abs(mixed.keep[0][3] * h - 290) < 3);
+  assert.equal(analyzePage(page(noise), w, h, full).kind, 'picture');
+  // Beyaz zeminli yazı görseli temaya uyar, fotoğraf özgün kalır.
+  const half: Quad[] = [[0.1, 0.1, 0.1, 0.4, 0.9, 0.1]];
+  assert.equal(analyzePage(page((x, y) => (text(x, y) ? [0, 0, 0] : [255, 255, 255])), w, h, half).keep.length, 0);
+  assert.equal(analyzePage(page((x, y) => (y > 43 && y < 172 && x > 30 && x < 270 ? noise(x, y) : [255, 255, 255])), w, h, half).keep.length, 1);
 });

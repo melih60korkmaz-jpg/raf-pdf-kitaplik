@@ -2,6 +2,7 @@
  * Tek dosyalık yedek: "RAFB1\n" + 12 haneli bildirim uzunluğu + JSON bildirim + dosyalar art arda.
  * Zip kitaplığı gerekmez; büyük PDF'ler parça parça kopyalanır.
  */
+import type { ReadingTheme } from '../pdf/readingTheme.ts';
 import type { Book, Bookmark, Collection, Highlight, Note, ReadingSession } from '../../types/models.ts';
 
 export interface Manifest {
@@ -13,6 +14,8 @@ export interface Manifest {
   notes: Note[];
   highlights: Highlight[];
   sessions: ReadingSession[];
+  /** Eski yedeklerde bulunmaz. */
+  themes?: ReadingTheme[];
   files: { path: string; size: number }[];
 }
 

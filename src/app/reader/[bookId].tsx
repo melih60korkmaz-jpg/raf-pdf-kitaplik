@@ -15,6 +15,7 @@ import { TextDialog } from '../../components/common/TextDialog';
 import { AudioBar } from '../../components/reader/AudioBar';
 import { HIGHLIGHT_COLORS, MarksList } from '../../components/reader/MarksList';
 import { ProgressSlider } from '../../components/reader/ProgressSlider';
+import { ReadingThemePanel } from '../../components/reader/ReadingThemePanel';
 import { ReaderSettingsScroll } from '../../components/reader/ReaderSettingsSheet';
 import { SearchPanel, type SearchState } from '../../components/reader/SearchPanel';
 import { pageSentences } from '../../features/audio/textCleaning';
@@ -26,6 +27,7 @@ import { usePageFeedback } from '../../features/pdf-reader/usePageFeedback';
 import { useReadingSession } from '../../features/pdf-reader/useReadingSession';
 import { useSettings } from '../../features/settings/SettingsProvider';
 import { PAGE_DWELL } from '../../features/statistics/sessionTracker';
+import { frameColor, ORIGINAL_THEME, READING_THEMES, resolveTheme } from '../../services/pdf/readingTheme';
 import type { EngineMessage, OutlineItem, ReaderOptions } from '../../services/pdf/protocol';
 import { bookFileExists } from '../../services/storage/bookFiles';
 import { useTheme } from '../../theme/ThemeProvider';
@@ -46,13 +48,13 @@ export default function ReaderRoute() {
   return <Reader key={book.id} book={book} startPage={Number(page) || book.lastReadPage} />;
 }
 
-type Panel = 'menu' | 'contents' | 'marks' | 'search' | 'settings' | null;
+type Panel = 'menu' | 'contents' | 'marks' | 'search' | 'settings' | 'themes' | null;
 type Selection = Extract<EngineMessage, { type: 'selection' }>;
 
 function Reader({ book, startPage }: { book: Book; startPage: number }) {
   const { settings } = useSettings();
   const { isDark, colors } = useTheme();
-  const { savePosition, update } = useLibrary();
+  const { savePosition, update, themes } = useLibrary();
   const engine = useRef<EngineHandle>(null);
   const marks = useMarks(book.id);
   const touch = useReadingSession(book.id, startPage);
@@ -80,7 +82,7 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
   const feedback = usePageFeedback();
   const dims = useWindowDimensions();
   const twoUp = settings.pageMode === 'paged' && (settings.twoPages || (settings.landscapeSpread && dims.width > dims.height));
-  const theme = settings.readerTheme === 'auto' ? (isDark ? 'dark' : 'light') : settings.readerTheme;
+  const theme = resolveTheme([...READING_THEMES, ...themes], book.readingTheme, settings.readingTheme);
   const options: ReaderOptions = {
     page: startPage,
     zoom: book.zoom,
@@ -89,10 +91,20 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
     transition: settings.pageTransition,
     fit: settings.pageFit,
     spread: twoUp,
-    theme,
+    theme: { background: theme.background, text: theme.text, original: theme.id === ORIGINAL_THEME },
+    layout: settings.pageLayout,
+    text: {
+      size: settings.textSize,
+      lineHeight: settings.lineHeight,
+      paragraphGap: settings.paragraphGap,
+      margin: settings.textMargin,
+      width: settings.textWidth,
+    },
     brightness: settings.brightness,
     paper: settings.paperEffect,
   };
+  const { page: _page, zoom: _zoom, ...view } = options;
+  const optionsKey = JSON.stringify(view);
   // İlk açılış seçenekleri sabit kalır; sonraki değişiklikler `update` ile gönderilir.
   const [initial] = useState(options);
 
@@ -108,13 +120,13 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
 
   useEffect(() => {
     if (!opened) return;
-    const { page: _, zoom: __, ...rest } = options;
-    call('update', rest);
-  }, [opened, options.mode, options.direction, options.transition, options.fit, options.spread, options.theme, options.brightness, options.paper]);
+    call('update', view);
+    // Seçenekler düz veridir; içerik değişmedikçe motora yeniden gönderilmez.
+  }, [opened, optionsKey]);
 
   useEffect(() => {
     if (!opened) return;
-    call('setHighlights', marks.highlights.map((h) => ({ id: h.id, page: h.pageNumber, color: h.color, rects: JSON.parse(h.position) })));
+    call('setHighlights', marks.highlights.map((h) => ({ id: h.id, page: h.pageNumber, color: h.color, text: h.selectedText, rects: JSON.parse(h.position) })));
   }, [opened, marks.highlights]);
 
   useEffect(() => {
@@ -254,7 +266,7 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
     setSelection(null);
   };
   const highlight = (color: HighlightColor) => {
-    if (!selection?.rects.length) return;
+    if (!selection) return;
     marks.addHighlight(selection.page, selection.text, color, JSON.stringify(selection.rects));
     clearSelection();
   };
@@ -263,7 +275,7 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
   const noText = textPages[page] === false;
   // İçinde bulunulan bölüm: başlangıcı geçerli sayfadan sonra olmayan son başlık.
   const chapter = outline.reduce((found, item, i) => (item.page <= page ? i : found), -1);
-  const background = { light: '#ecebe6', dark: '#151614', sepia: '#e6dcc4' }[theme];
+  const background = frameColor(theme);
 
   if (error) {
     return (
@@ -288,6 +300,7 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
     ['bookmarks-outline', 'Yer imleri, notlar, vurgular', () => setPanel('marks')],
     ['create-outline', 'Bu sayfaya not ekle', () => { setPanel(null); setDialog('note'); }],
     ['volume-high-outline', 'Sesli oku', () => { setPanel(null); setAudio(true); speech.controller.start(page); }],
+    ['color-palette-outline', 'Okuma modları', () => setPanel('themes')],
     ['settings-outline', 'Okuma ayarları', () => setPanel('settings')],
     ['expand-outline', 'Tam ekran', () => { setPanel(null); setChrome(false); }],
     ['information-circle-outline', 'Kitap bilgileri', () => { setPanel(null); router.push({ pathname: '/book/[bookId]', params: { bookId: book.id } }); }],
@@ -471,7 +484,14 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
       )}
       {panel === 'settings' && (
         <Sheet title="Okuma ayarları" onClose={() => setPanel(null)}>
-          <ReaderSettingsScroll />
+          <ReaderSettingsScroll book={book} />
+        </Sheet>
+      )}
+      {panel === 'themes' && (
+        <Sheet clear title="Okuma modları" onClose={() => setPanel(null)}>
+          <ScrollView keyboardShouldPersistTaps="handled">
+            <ReadingThemePanel book={book} />
+          </ScrollView>
         </Sheet>
       )}
 

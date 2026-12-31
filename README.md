@@ -39,6 +39,8 @@ npm run build:pdf       # pdfjs-dist güncellenince assets/pdfjs/engine.html'i y
 Dosya 512 KB'lık parçalar hâlinde istenir; yalnızca yakındaki sayfalar (en fazla 7) bellekte tutulur.
 
 ## Bilinen sınırlar
+- Okuma temaları PDF dosyasını değiştirmez; renkler ekrandaki sayfada eşlenir (`engine/recolor.ts`). Fotoğraflar özgün kalır; taramada fotoğraf ile yazı ayrımı tahmindir ve bazı sayfalarda yanılabilir.
+- Metin görünümü (yeniden akış) PDF'in metin katmanını kullanır: tablo, formül ve vektör çizimlerin düzeni korunmaz, metni olmayan taramalar resim olarak görünür, kıvrılma efekti yoktur.
 - Gerçek iPhone/Android cihazda henüz doğrulanmadı; testler tarayıcıda ve Node'da yapıldı.
 - Taranmış (görüntü) PDF'lerde seçim, arama ve sesli okuma çalışmaz; OCR yok.
 - Parola korumalı PDF açılmaz.

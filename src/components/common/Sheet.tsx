@@ -8,13 +8,14 @@ import { IconButton } from './IconButton';
 import { Text } from './Text';
 
 /** Alttan açılan panel. */
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** `clear`: arkadaki sayfa karartılmaz; renk seçerken sonuç olduğu gibi görünür. */
+export function Sheet({ title, onClose, clear, children }: { title: string; onClose: () => void; clear?: boolean; children: ReactNode }) {
   const { colors } = useTheme();
   const { bottom } = useSafeAreaInsets();
   return (
     <Modal transparent animationType="slide" onRequestClose={onClose}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={styles.fill}>
-        <Pressable accessibilityLabel="Paneli kapat" style={styles.backdrop} onPress={onClose} />
+        <Pressable accessibilityLabel="Paneli kapat" style={[styles.backdrop, clear && styles.clear]} onPress={onClose} />
         <View style={[styles.sheet, { backgroundColor: colors.background, paddingBottom: bottom + spacing.md }]}>
           <View style={styles.header}>
             <Text variant="title" style={styles.title}>
@@ -32,6 +33,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
 const styles = StyleSheet.create({
   fill: { flex: 1, justifyContent: 'flex-end' },
   backdrop: { flex: 1, minHeight: 60, backgroundColor: 'rgba(0,0,0,0.3)' },
+  clear: { backgroundColor: 'transparent' },
   sheet: {
     maxHeight: '80%',
     borderTopLeftRadius: radius.lg,

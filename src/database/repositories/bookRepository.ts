@@ -20,6 +20,7 @@ interface BookRow {
   collection_id: string | null;
   is_favorite: number;
   zoom: number;
+  reading_theme: string | null;
 }
 
 function toBook(row: BookRow): Book {
@@ -41,6 +42,7 @@ function toBook(row: BookRow): Book {
     collectionId: row.collection_id,
     isFavorite: row.is_favorite === 1,
     zoom: row.zoom,
+    readingTheme: row.reading_theme,
   };
 }
 
@@ -57,12 +59,14 @@ export async function findByHash(db: SqlDb, hash: string): Promise<Book | null> 
 export async function insertBook(db: SqlDb, book: Book): Promise<void> {
   await db.runAsync(
     `INSERT INTO books (id, title, author, file_path, file_size, content_hash, page_count, cover_uri, added_at,
-       last_opened_at, last_read_page, progress, reading_status, completed_at, collection_id, is_favorite, zoom)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       last_opened_at, last_read_page, progress, reading_status, completed_at, collection_id, is_favorite, zoom, reading_theme)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       book.id, book.title, book.author, book.filePath, book.fileSize, book.contentHash, book.pageCount,
       book.coverUri, book.addedAt, book.lastOpenedAt, book.lastReadPage, book.progress, book.readingStatus,
       book.completedAt, book.collectionId, book.isFavorite ? 1 : 0, book.zoom,
+      // Eski yedeklerde bu alan yoktur.
+      book.readingTheme ?? null,
     ],
   );
 }
@@ -72,6 +76,7 @@ export interface BookChanges {
   author?: string;
   readingStatus?: ReadingStatus;
   isFavorite?: boolean;
+  readingTheme?: string | null;
 }
 
 export async function updateBook(db: SqlDb, id: string, changes: BookChanges, now = Date.now()): Promise<void> {
@@ -83,6 +88,7 @@ export async function updateBook(db: SqlDb, id: string, changes: BookChanges, no
   };
   if (changes.title !== undefined) set('title', changes.title);
   if (changes.author !== undefined) set('author', changes.author);
+  if (changes.readingTheme !== undefined) set('reading_theme', changes.readingTheme);
   if (changes.isFavorite !== undefined) set('is_favorite', changes.isFavorite ? 1 : 0);
   if (changes.readingStatus !== undefined) {
     set('reading_status', changes.readingStatus);

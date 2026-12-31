@@ -78,6 +78,21 @@ const MIGRATIONS: string[] = [
   `
   ALTER TABLE books ADD COLUMN zoom REAL NOT NULL DEFAULT 1;
   `,
+  // 4: okuma temaları; kitap başına tema ve kullanıcının kendi temaları.
+  `
+  CREATE TABLE custom_themes (
+    id TEXT PRIMARY KEY NOT NULL,
+    name TEXT NOT NULL,
+    background TEXT NOT NULL,
+    text_color TEXT NOT NULL,
+    created_at INTEGER NOT NULL
+  );
+  ALTER TABLE books ADD COLUMN reading_theme TEXT;
+  INSERT INTO settings (key, value)
+    SELECT 'readingTheme', CASE value WHEN '"sepia"' THEN '"warm-paper"' WHEN '"dark"' THEN '"midnight"' ELSE '"white"' END
+    FROM settings WHERE key = 'readerTheme';
+  DELETE FROM settings WHERE key = 'readerTheme';
+  `,
 ];
 
 export async function migrate(db: SqlDb): Promise<void> {

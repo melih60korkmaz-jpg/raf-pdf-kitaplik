@@ -1,10 +1,18 @@
 // Tek bir sayfanın tuvali, seçilebilir metin katmanı ve üzerindeki işaretler.
-import type { EngineHighlight, Rect } from '../protocol.ts';
+import type { PageAnalysis } from '../pageAnalysis.ts';
+import type { EngineHighlight, EngineTheme, Rect } from '../protocol.ts';
 import { findAll } from '../textMatch.ts';
 import { pdfjs } from './document.ts';
+import { analyze, recolor } from './recolor.ts';
 
 /** iOS'ta büyük tuvaller belleği taşırır; yakınlaştırmada çözünürlük burada sınırlanır. */
 const MAX_PIXELS = 5_000_000;
+const FADE = 260;
+
+/** Boyutu sıfırlamak iOS'ta tuval belleğini hemen bırakır. */
+export const free = (canvas: HTMLCanvasElement | null) => {
+  if (canvas) canvas.width = canvas.height = 0;
+};
 
 export interface Marks {
   highlights: EngineHighlight[];
@@ -14,7 +22,11 @@ export interface Marks {
 
 export class PageView {
   readonly element = document.createElement('div');
+  /** Ekrandaki, temaya çevrilmiş tuval. */
   private canvas: HTMLCanvasElement | null = null;
+  /** PDF'in özgün renkleri; tema değişince sayfa yeniden çizilmesin diye saklanır. Özgün temada `canvas` ile aynıdır. */
+  private source: HTMLCanvasElement | null = null;
+  private analysis: PageAnalysis | null = null;
   private textLayer: HTMLDivElement | null = null;
   private readonly markLayer = document.createElement('div');
   private task: { cancel(): void } | null = null;
@@ -30,7 +42,7 @@ export class PageView {
   }
 
   /** `width` sayfanın ekrandaki CSS genişliği; değişmediyse yeniden işlenmez. */
-  async render(pdf: any, width: number, marks: Marks): Promise<boolean> {
+  async render(pdf: any, width: number, marks: Marks, theme: () => EngineTheme): Promise<boolean> {
     if (this.width === width) return false;
     this.width = width;
     const generation = ++this.generation;
@@ -50,6 +62,7 @@ export class PageView {
       viewport,
       transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
       background: '#ffffff',
+      recordImages: true,
     });
     this.task = task;
     try {
@@ -67,9 +80,11 @@ export class PageView {
     this.element.style.setProperty('--scale-round-x', '1px');
     this.element.style.setProperty('--scale-round-y', '1px');
     this.releaseCanvas();
-    this.canvas = canvas;
+    this.source = canvas;
+    this.analysis ??= analyze(canvas, page.imageCoordinates);
+    this.canvas = this.colored(theme());
     this.textLayer = textDiv;
-    this.element.replaceChildren(canvas, this.markLayer, textDiv);
+    this.element.replaceChildren(this.canvas, this.markLayer, textDiv);
     const layer = new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: textDiv, viewport });
     await layer.render();
     if (generation !== this.generation) return false;
@@ -99,7 +114,7 @@ export class PageView {
       (area.x - box.left) * scale, (area.y - box.top) * scale, area.width * scale, area.height * scale,
       0, 0, image.width, image.height,
     );
-    context.globalCompositeOperation = 'multiply';
+    context.globalCompositeOperation = document.body.classList.contains('dark') ? 'source-over' : 'multiply';
     for (const mark of this.markLayer.children) {
       const rect = mark.getBoundingClientRect();
       context.fillStyle = getComputedStyle(mark).backgroundColor;
@@ -111,7 +126,10 @@ export class PageView {
   drawMarks(marks: Marks) {
     this.markLayer.replaceChildren();
     for (const highlight of marks.highlights) {
-      if (highlight.page === this.number) highlight.rects.forEach((r) => this.box(r, `mark ${highlight.color}`));
+      if (highlight.page !== this.number) continue;
+      // Metin görünümünde yapılan vurgunun yeri özgün sayfada metinden bulunur.
+      if (!highlight.rects.length) highlight.rects = this.textRects(highlight.text, 1);
+      highlight.rects.forEach((r) => this.box(r, `mark ${highlight.color}`));
     }
     if (marks.search) this.textRects(marks.search).forEach((r) => this.box(r, 'mark found'));
     if (marks.speaking?.page === this.number) {
@@ -163,10 +181,61 @@ export class PageView {
       }));
   }
 
+  private colored(theme: EngineTheme): HTMLCanvasElement {
+    return theme.original ? this.source! : recolor(this.source!, this.analysis!, theme);
+  }
+
+  /** Özgün tuvalin ayrıca tuttuğu piksel sayısı. */
+  get spare(): number {
+    return this.source && this.source !== this.canvas ? this.source.width * this.source.height : 0;
+  }
+
+  dropSpare() {
+    if (!this.spare) return;
+    free(this.source);
+    this.source = null;
+  }
+
+  /** Sayfayı PDF'ten yeniden çizmeden temaya geçirir; özgün tuval bırakıldıysa false döner ve sayfa yeniden işlenmelidir. */
+  retheme(theme: EngineTheme): boolean {
+    if (!this.canvas) return true;
+    if (!this.source) {
+      this.width = 0;
+      return false;
+    }
+    const old = this.canvas;
+    const next = this.colored(theme);
+    if (next === old) return true;
+    this.canvas = next;
+    const box = this.element.getBoundingClientRect();
+    const visible = this.element.isConnected && box.right > 0 && box.left < window.innerWidth && box.bottom > 0 && box.top < window.innerHeight;
+    this.element.querySelectorAll('.leaving').forEach((canvas) => canvas.remove());
+    if (!visible) {
+      old.replaceWith(next);
+      if (old !== this.source) free(old);
+      return true;
+    }
+    // Eski renkler yenisinin üstünde yumuşakça kaybolur.
+    old.before(next);
+    old.classList.add('leaving');
+    old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: FADE, easing: 'ease-in-out', fill: 'forwards' });
+    setTimeout(() => {
+      if (old === this.canvas) return;
+      old.remove();
+      old.classList.remove('leaving');
+      old.getAnimations().forEach((animation) => animation.cancel());
+      if (old !== this.source) free(old);
+    }, FADE);
+    next.classList.remove('leaving');
+    next.getAnimations().forEach((animation) => animation.cancel());
+    return true;
+  }
+
   private releaseCanvas() {
-    // Boyutu sıfırlamak iOS'ta tuval belleğini hemen bırakır.
-    if (this.canvas) this.canvas.width = this.canvas.height = 0;
+    free(this.canvas);
+    free(this.source);
     this.canvas = null;
+    this.source = null;
   }
 
   release() {
