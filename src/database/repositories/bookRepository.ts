@@ -103,8 +103,10 @@ export async function updateBook(db: SqlDb, id: string, changes: BookChanges, no
   await db.runAsync(`UPDATE books SET ${sets.join(', ')} WHERE id = ?`, [...params, id]);
 }
 
-/** PDF motorunun okuduğu sayfa sayısı ve kapak; `coverPath` belge klasörüne görelidir. */
-/** PDF'teki yazar adı yalnızca yazar henüz bilinmiyorsa kullanılır; elle girilen ad korunur. */
+/**
+ * PDF motorunun okuduğu sayfa sayısı ve kapak; `coverPath` belge klasörüne görelidir.
+ * PDF'teki yazar adı yalnızca yazar henüz bilinmiyorsa kullanılır; elle girilen ad korunur.
+ */
 export async function setCover(db: SqlDb, id: string, pageCount: number, coverPath: string, author = ''): Promise<void> {
   await db.runAsync(
     `UPDATE books SET page_count = ?, cover_uri = ?,
@@ -131,6 +133,19 @@ export async function savePosition(
        reading_status = CASE WHEN reading_status = 'completed' THEN 'completed' ELSE 'reading' END
      WHERE id = ?`,
     [page, progress, zoom, now, id],
+  );
+}
+
+/** Kitabın dosyası değişti: sayfa sayısı ve kapak yeniden üretilir. */
+export async function replaceFile(
+  db: SqlDb,
+  id: string,
+  file: { path: string; size: number; hash: string; page: number; progress: number },
+): Promise<void> {
+  await db.runAsync(
+    `UPDATE books SET file_path = ?, file_size = ?, content_hash = ?, last_read_page = ?, progress = ?,
+       page_count = NULL, cover_uri = NULL WHERE id = ?`,
+    [file.path, file.size, file.hash, file.page, file.progress, id],
   );
 }
 

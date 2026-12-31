@@ -32,10 +32,16 @@ export interface EngineHandle {
   call(command: string, ...args: unknown[]): void;
 }
 
+export interface EngineSource {
+  path: string;
+  size: number;
+}
+
 interface Props {
-  filePath: string;
-  fileSize: number;
-  /** Verilirse okuyucu, verilmezse yalnızca kapak üretilir. */
+  /** Okuyucu ve kapakta tek dosya; PDF araçlarında birden çok olabilir ve sonradan eklenebilir. */
+  sources: EngineSource[];
+  tool?: boolean;
+  /** Verilirse okuyucu; `tool` da yoksa yalnızca kapak üretilir. */
   reader?: ReaderOptions;
   onMessage: (message: EngineMessage) => void;
   onFail: (reason: string) => void;
@@ -44,9 +50,10 @@ interface Props {
 }
 
 /** PDF.js motorunu barındırır ve istediği dosya parçalarını besler. */
-export function EngineView({ filePath, fileSize, reader, onMessage, onFail, ref, style }: Props) {
+export function EngineView({ sources, tool, reader, onMessage, onFail, ref, style }: Props) {
   const webView = useRef<WebView>(null);
-  const range = useRef<ReturnType<typeof openRange> | null>(null);
+  const ranges = useRef<ReturnType<typeof openRange>[]>([]);
+  const ready = useRef(false);
   const [uri, setUri] = useState<string | null>(null);
 
   const call = (command: string, ...args: unknown[]) =>
@@ -61,22 +68,43 @@ export function EngineView({ filePath, fileSize, reader, onMessage, onFail, ref,
     );
     return () => {
       active = false;
-      range.current?.close();
-      range.current = null;
+      closeRanges();
     };
   }, []);
+
+  const closeRanges = () => {
+    for (const range of ranges.current) range.close();
+    ranges.current = [];
+  };
+  /** Motor hazır olduktan sonra eklenen kaynaklar da açılır. */
+  const openSources = () => {
+    for (let i = ranges.current.length; i < sources.length; i++) {
+      ranges.current.push(openRange(sources[i].path));
+      if (tool) call('toolOpen', i, sources[i].size);
+    }
+  };
+  useEffect(() => {
+    if (!ready.current) return;
+    try {
+      openSources();
+    } catch {
+      onFail('Dosya açılamadı');
+    }
+  }, [sources]);
 
   const receive = (event: WebViewMessageEvent) => {
     const message = JSON.parse(event.nativeEvent.data) as EngineMessage;
     try {
       if (message.type === 'ready') {
-        range.current?.close();
-        range.current = openRange(filePath);
-        if (reader) call('read', fileSize, reader);
-        else call('cover', fileSize);
+        closeRanges();
+        ready.current = true;
+        openSources();
+        if (reader) call('read', sources[0].size, reader);
+        else if (!tool) call('cover', sources[0].size);
       } else if (message.type === 'range') {
-        range.current?.read(message.begin, Math.min(message.end, fileSize)).then(
-          (data) => data !== null && call('data', message.begin, data),
+        const { begin, end, source } = message;
+        ranges.current[source]?.read(begin, Math.min(end, sources[source].size)).then(
+          (data) => data !== null && call('data', begin, data, source),
           () => onFail('Dosya okunamadı'),
         );
       } else onMessage(message);

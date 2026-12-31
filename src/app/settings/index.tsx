@@ -1,10 +1,12 @@
 import Constants from 'expo-constants';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 
 import { Button } from '../../components/common/Button';
 import { Card } from '../../components/common/Card';
 import { Chip } from '../../components/common/Chip';
+import { ProgressBar } from '../../components/common/Progress';
 import { Text } from '../../components/common/Text';
 import { ReaderPreferences } from '../../components/reader/ReaderSettingsSheet';
 import { useDatabase } from '../../features/library/DatabaseContext';
@@ -12,38 +14,72 @@ import { useLibrary } from '../../features/library/LibraryProvider';
 import { useSettings } from '../../features/settings/SettingsProvider';
 import { summarize } from '../../features/statistics/summary';
 import { MAX_CONTENT_WIDTH, useResponsive } from '../../hooks/useResponsive';
-import { createBackup, restoreBackup } from '../../services/backup/backup';
+import { createBackup, openBackup, type OpenedBackup } from '../../services/backup/backup';
 import { availableDiskSpace } from '../../services/storage/bookFiles';
 import { spacing } from '../../theme/tokens';
-import { formatBytes } from '../../utils/format';
+import { formatBytes, formatDate } from '../../utils/format';
 
 export default function SettingsScreen() {
   const { books, reload } = useLibrary();
   const db = useDatabase();
-  const [busy, setBusy] = useState(false);
+  /** Süren yedek işinin ilerlemesi, 0–1. */
+  const [progress, setProgress] = useState<number | null>(null);
+  const busy = progress !== null;
   const { settings, updateSetting } = useSettings();
   const { padding } = useResponsive();
   const { total, totalBytes } = summarize(books);
 
   const run = async (task: () => Promise<void>) => {
-    setBusy(true);
+    setProgress(0);
     try {
       await task();
     } catch (error) {
       Alert.alert('İşlem tamamlanamadı', error instanceof Error ? error.message : 'Lütfen tekrar deneyin.');
     } finally {
-      setBusy(false);
+      setProgress(null);
     }
   };
-  const backup = () => run(async () => void (await createBackup(db)));
-  const restore = () =>
+  const titles = (list: string[]) => list.slice(0, 5).join(', ') + (list.length > 5 ? ` ve ${list.length - 5} kitap daha` : '');
+  const backup = () =>
+    run(async () => {
+      const { books: count, missing } = await createBackup(db, setProgress);
+      if (missing.length) {
+        Alert.alert('Bazı kitaplar yedeklenmedi', `${count} kitap yedeklendi. PDF dosyası cihazda bulunamayan ${missing.length} kitap yedeğe girmedi: ${titles(missing)}. Notlarını "Dışa aktar" ile alabilirsin.`);
+      }
+    });
+  const restoreFrom = (opened: OpenedBackup, merge: boolean) =>
     run(async () => {
       try {
-        const result = await restoreBackup(db);
-        if (result) Alert.alert('Geri yükleme tamamlandı', `${result.added} kitap eklendi, ${result.skipped} kitap zaten vardı.`);
+        const { added, existing, damaged } = await opened.restore(merge, setProgress);
+        const lines = [`${added} kitap eklendi.`];
+        if (existing) lines.push(merge ? `${existing} kitap zaten vardı; eksik kayıtları eklendi.` : `${existing} kitap zaten vardı; dokunulmadı.`);
+        if (damaged.length) lines.push(`${damaged.length} kitap yedekte bozuk veya eksik olduğu için eklenmedi: ${titles(damaged)}.`);
+        Alert.alert(damaged.length ? 'Geri yükleme eksik tamamlandı' : 'Geri yükleme tamamlandı', lines.join('\n'));
       } finally {
+        opened.close();
         await reload();
       }
+    });
+  const restore = () =>
+    run(async () => {
+      const opened = await openBackup(db);
+      if (!opened) return;
+      const { add, existing } = opened.plan;
+      const copies = add.filter((item) => item.copy).length;
+      const cancel = { text: 'Vazgeç', style: 'cancel' as const, onPress: opened.close };
+      Alert.alert(
+        `${formatDate(opened.manifest.createdAt)} yedeği`,
+        [
+          `${add.length} kitap eklenecek.`,
+          copies ? `${copies} kitabın PDF'i cihazda sonradan değiştirilmiş; yedekteki hâli ayrı kitap olarak eklenecek.` : '',
+          existing.length ? `${existing.length} kitap zaten var. Yedekteki not ve işaretlerden cihazda olmayanlar da eklenebilir; sonradan sildiklerin geri gelir.` : '',
+          'Cihazdaki hiçbir kayıt silinmez veya değişmez.',
+        ].filter(Boolean).join('\n'),
+        existing.length
+          ? [cancel, { text: 'Kayıtları da ekle', onPress: () => void restoreFrom(opened, true) }, { text: 'Yalnızca yeni kitaplar', onPress: () => void restoreFrom(opened, false) }]
+          : [cancel, { text: 'Geri yükle', onPress: () => void restoreFrom(opened, false) }],
+        { cancelable: false },
+      );
     });
 
   return (
@@ -65,11 +101,13 @@ export default function SettingsScreen() {
         <Card style={styles.block}>
           <Text variant="heading">Yedekleme</Text>
           <Text variant="caption" tone="secondary">
-            Kitaplar, klasörler, yer imleri, notlar, vurgular ve okuma geçmişi tek dosyada yedeklenir. Geri yükleme
-            mevcut kitaplığına ekler; hiçbir şeyi silmez.
+            Kitap dosyaları, klasörler ve bütün kayıtların tek dosyada yedeklenir. Geri yüklerken dosyaların bozulup
+            bozulmadığı denetlenir; mevcut kitaplığından hiçbir şey silinmez.
           </Text>
           <Button label={busy ? 'Çalışıyor…' : 'Yedek al'} icon="share-outline" disabled={busy || total === 0} onPress={backup} />
           <Button label="Yedekten geri yükle" icon="download-outline" variant="secondary" disabled={busy} onPress={restore} />
+          {busy && <ProgressBar value={progress} />}
+          <Button label="Notları ve kayıtları dışa aktar" icon="document-text-outline" variant="secondary" disabled={busy || total === 0} onPress={() => router.push('/export')} />
         </Card>
         <Card style={styles.block}>
           <Text variant="heading">Depolama</Text>

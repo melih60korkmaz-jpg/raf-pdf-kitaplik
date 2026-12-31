@@ -1,9 +1,8 @@
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { Pressable, StyleSheet } from 'react-native';
 
-import { summariesText } from '../../features/desk/desk';
-import { reportError, useRecords } from '../../features/desk/useRecords';
-import { shareText } from '../../services/storage/shareText';
+import { useRecords } from '../../features/desk/useRecords';
 import { spacing } from '../../theme/tokens';
 import type { Book, Summary } from '../../types/models';
 import { formatDate } from '../../utils/format';
@@ -32,7 +31,7 @@ export function Summaries({ book }: { book: Book }) {
                 label="Özetleri paylaş"
                 icon="share-outline"
                 variant="secondary"
-                onPress={() => shareText(`${book.title} özet`, summariesText(book, items)).catch(reportError)}
+                onPress={() => router.push({ pathname: '/export', params: { bookId: book.id, kind: 'summaries' } })}
               />
             )}
             {items && items.length > 1 && (

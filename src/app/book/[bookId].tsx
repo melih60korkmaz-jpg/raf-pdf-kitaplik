@@ -139,6 +139,15 @@ function BookDetail({ book }: { book: Book }) {
           onPress={() => router.push({ pathname: '/desk/[bookId]', params: { bookId: book.id } })}
         />
 
+        <View style={styles.pair}>
+          <View style={styles.flex}>
+            <Button label="PDF araçları" icon="construct-outline" variant="secondary" disabled={fileMissing} onPress={() => router.push({ pathname: '/tools/[bookId]', params: { bookId: book.id } })} />
+          </View>
+          <View style={styles.flex}>
+            <Button label="Dışa aktar" icon="share-outline" variant="secondary" onPress={() => router.push({ pathname: '/export', params: { bookId: book.id } })} />
+          </View>
+        </View>
+
         {draft ? (
           <View style={styles.block}>
             <TextInput accessibilityLabel="Kitap adı" placeholder="Kitap adı" placeholderTextColor={colors.textSecondary} value={draft.title} onChangeText={(title) => setDraft({ ...draft, title })} style={input} />
@@ -220,6 +229,8 @@ function Info({ label, value }: { label: string; value: string }) {
 
 const styles = StyleSheet.create({
   content: { width: '100%', maxWidth: 640, alignSelf: 'center', gap: spacing.lg },
+  flex: { flex: 1 },
+  pair: { flexDirection: 'row', gap: spacing.md },
   hero: { alignItems: 'center', gap: spacing.sm },
   center: { textAlign: 'center' },
   block: { gap: spacing.md },

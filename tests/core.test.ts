@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 
@@ -13,12 +14,13 @@ import { pageFraction, percent, scrubSpeed } from '../src/features/pdf-reader/sc
 import { listActivities } from '../src/database/repositories/activityRepository.ts';
 import { groupByDay } from '../src/features/history/groupByDay.ts';
 import { deleteRecord, deskCounts, listRecords, saveRecord } from '../src/database/repositories/deskRepository.ts';
-import { cleanWord, exampleSentence, filterWords, parseDate, searchNotes, searchQuotes, shortDate, summariesText, wordCategories } from '../src/features/desk/desk.ts';
+import { cleanWord, exampleSentence, filterWords, parseDate, searchNotes, searchQuotes, shortDate, wordCategories } from '../src/features/desk/desk.ts';
 import { deleteTheme, listThemes, saveTheme } from '../src/database/repositories/themeRepository.ts';
 import type { SqlDb } from '../src/database/types.ts';
 import { analyzePage, type Quad } from '../src/services/pdf/pageAnalysis.ts';
 import { contrast, isDarkTheme, parseHex, readability, READING_THEMES, resolveTheme } from '../src/services/pdf/readingTheme.ts';
-import type { Book } from '../src/types/models.ts';
+import type { Book, Chapter } from '../src/types/models.ts';
+import type { Manifest } from '../src/services/backup/backupFormat.ts';
 import { booksUnder, childFolders, folderNameError, folderPath } from '../src/features/library/folders.ts';
 import { queryBooks } from '../src/features/library/query.ts';
 import { coverGrid, packShelves, spineWidth } from '../src/features/library/shelfLayout.ts';
@@ -35,7 +37,14 @@ import { dailyAverage, finishForecast, formatDuration, lastDays, monthDays, peri
 import { clock, elapsedOf, pauseTimer, remainingOf, resumeTimer, shouldAutoResume, startTimer } from '../src/features/timer/timer.ts';
 import { SessionTracker } from '../src/features/statistics/sessionTracker.ts';
 import { readHeader, writeHeader } from '../src/services/backup/backupFormat.ts';
-import { collectManifest, restoreRecords } from '../src/services/backup/restoreData.ts';
+import { collectManifest, planRestore, restoreInto } from '../src/services/backup/restoreData.ts';
+import { insertRecords, collectRecords, turnRects } from '../src/database/repositories/recordsRepository.ts';
+import { transaction } from '../src/database/transaction.ts';
+import { exportBlocks, collectExport, EXPORT_KINDS } from '../src/services/export/exportData.ts';
+import { toJson, toMarkdown, toText } from '../src/services/export/formats.ts';
+import { toPdf } from '../src/services/export/pdfWriter.ts';
+import { addOutput, replaceOutput } from '../src/services/pdf-tools/saveOutput.ts';
+import { changeOf, estimateBytes, movePages, pagesOf, parseRanges, rotatePages, splitAt, splitByChapters, splitEvery } from '../src/features/pdf-tools/pageList.ts';
 import { layoutLines } from '../src/services/pdf/textLines.ts';
 import { findAll } from '../src/services/pdf/textMatch.ts';
 import { plausibleAuthor } from '../src/services/pdf/metadata.ts';
@@ -71,6 +80,41 @@ function memoryFiles(sources: Record<string, string>) {
     remove: (path) => void stored.delete(path),
   };
   return { files, stored };
+}
+
+const md5 = (text: string) => createHash('md5').update(text).digest('hex');
+/** Dosya içerikleri önemsizken yedek: her dosya "veri" sayılır. */
+const collect = async (db: SqlDb) => (await collectManifest(db, async () => ({ size: 4, hash: md5('veri') }))).manifest;
+
+/** Yedeği bellekteki dosyalara geri yükler; `body` dosyaların art arda içeriği. */
+async function restore(db: SqlDb, manifest: Manifest, { merge = false, body = 'veri'.repeat(manifest.files.length), stored = new Map<string, string>() } = {}) {
+  const bytes = Buffer.from(body, 'latin1');
+  let offset = 0;
+  const result = await restoreInto(
+    db,
+    { read: async (n) => Uint8Array.from(bytes.subarray(offset, (offset += n))), skip: (n) => void (offset += n) },
+    {
+      write: async (path, fill) => {
+        let text = '';
+        try {
+          await fill({ write: async (b) => void (text += Buffer.from(b).toString('latin1')) });
+        } finally {
+          stored.set(path, text);
+        }
+      },
+      hash: async (path) => md5(stored.get(path)!),
+      move: async (from, to) => {
+        assert.ok(!stored.has(to));
+        stored.set(to, stored.get(from)!);
+        stored.delete(from);
+      },
+      remove: (path) => void stored.delete(path),
+    },
+    manifest,
+    await planRestore(db, manifest),
+    merge,
+  );
+  return result;
 }
 
 const PDF = '%PDF-1.7\nörnek içerik\n%%EOF';
@@ -373,15 +417,16 @@ test('yer imi, not, vurgu, konum ve yedekten geri yükleme', async () => {
   assert.deepEqual([book.lastReadPage, book.zoom, book.readingStatus, book.lastOpenedAt], [7, 1.5, 'reading', 99]);
 
   const bytes: number[] = [];
-  const manifest = await collectManifest(db, (path) => (path === filePath ? 4 : null));
+  const { manifest, missing } = await collectManifest(db, async (path) => (path === filePath ? { size: 4, hash: md5('veri') } : null));
+  assert.deepEqual(missing, []);
   await writeHeader({ write: async (b) => void bytes.push(...b) }, manifest);
   let offset = 0;
   const parsed = await readHeader({ read: async (n) => Uint8Array.from(bytes.slice(offset, (offset += n))) });
-  assert.deepEqual(parsed.files, [{ path: filePath, size: 4 }]);
+  assert.deepEqual(parsed.files, [{ path: filePath, size: 4, hash: md5('veri') }]);
 
   const other = await freshDb();
-  assert.deepEqual(await restoreRecords(other, parsed), { added: 1, skipped: 0 });
-  assert.deepEqual(await restoreRecords(other, parsed), { added: 0, skipped: 1 });
+  assert.deepEqual(await restore(other, parsed), { added: 1, existing: 0, damaged: [] });
+  assert.deepEqual(await restore(other, parsed), { added: 0, existing: 1, damaged: [] });
   assert.equal((await listBookmarks(other, id)).length, 1);
   assert.equal((await listNotes(other, id))[0].content, 'yeni');
   assert.equal((await listHighlights(other, id))[0].color, 'pink');
@@ -471,20 +516,20 @@ test('okuma temaları: renk, karşıtlık ve kitap/genel öncelik', async () => 
   assert.ok(result.status === 'added');
   await updateBook(db, result.book.id, { readingTheme: 't3' });
   await saveSetting(db, 'readingTheme', 't3');
-  const manifest = await collectManifest(db, () => 4);
+  const manifest = await collect(db);
   await deleteTheme(db, 't3');
   assert.equal((await listBooks(db))[0].readingTheme, null);
   assert.equal((await loadSettings(db)).readingTheme, 'white');
 
   const other = await freshDb();
-  await restoreRecords(other, manifest);
+  await restore(other, manifest);
   assert.equal((await listThemes(other)).length, 12);
   assert.equal((await listBooks(other))[0].readingTheme, 't3');
   // Tema bilgisi olmayan eski yedek de açılır.
   const old = await freshDb();
   delete manifest.themes;
   delete (manifest.books[0] as Partial<Book>).readingTheme;
-  assert.deepEqual(await restoreRecords(old, manifest), { added: 1, skipped: 0 });
+  assert.deepEqual(await restore(old, manifest), { added: 1, existing: 0, damaged: [] });
 });
 
 test('eski okuma teması ayarı yeni temaya taşınır', async () => {
@@ -562,9 +607,9 @@ test('bölümler: içindekiler bir kez aktarılır, düzenlenir, yedeklenir ve k
   await markPagesRead(db, id, [11, 12]);
   assert.deepEqual(await listReadPages(db, id), [10, 11, 12]);
 
-  const manifest = await collectManifest(db, () => 4);
+  const manifest = await collect(db);
   const other = await freshDb();
-  await restoreRecords(other, JSON.parse(JSON.stringify(manifest)));
+  await restore(other, JSON.parse(JSON.stringify(manifest)));
   assert.deepEqual(await listChapters(other, id), chapters);
   assert.deepEqual(await listReadPages(other, id), [10, 11, 12]);
   assert.equal((await listBooks(other))[0].chaptersImported, true);
@@ -573,7 +618,7 @@ test('bölümler: içindekiler bir kez aktarılır, düzenlenir, yedeklenir ve k
   delete manifest.chapters;
   delete manifest.readPages;
   delete (manifest.books[0] as Partial<Book>).chaptersImported;
-  assert.deepEqual(await restoreRecords(old, manifest), { added: 1, skipped: 0 });
+  assert.deepEqual(await restore(old, manifest), { added: 1, existing: 0, damaged: [] });
 
   await deleteBook(db, id);
   assert.equal((await listChapters(db, id)).length + (await listReadPages(db, id)).length, 0);
@@ -623,9 +668,9 @@ test('Kitap Masası kayıtları: ekleme, güncelleme, kitap ayrımı, yedek ve s
   assert.deepEqual(await deskCounts(db, A), { summaries: 1, notes: 1, quotes: 1, chapters: 0, words: 1, sessions: 0, bookmarks: 0, highlights: 0, rating: 5 });
   assert.equal((await deskCounts(db, B)).rating, 0);
 
-  const manifest = JSON.parse(JSON.stringify(await collectManifest(db, () => 4)));
+  const manifest = JSON.parse(JSON.stringify(await collect(db)));
   const other = await freshDb();
-  await restoreRecords(other, manifest);
+  await restore(other, manifest);
   for (const kind of ['summaries', 'quotes', 'words', 'reviews'] as const) {
     assert.deepEqual(await listRecords(other, kind, null), await listRecords(db, kind, null));
   }
@@ -635,7 +680,7 @@ test('Kitap Masası kayıtları: ekleme, güncelleme, kitap ayrımı, yedek ve s
   delete manifest.desk;
   delete manifest.notes[0].title;
   delete manifest.notes[0].color;
-  assert.equal((await restoreRecords(old, manifest)).added, 2);
+  assert.equal((await restore(old, manifest)).added, 2);
   assert.equal((await listNotes(old, A))[0].content, 'not');
 
   await deleteRecord(db, 'quotes', 'q2');
@@ -643,7 +688,7 @@ test('Kitap Masası kayıtları: ekleme, güncelleme, kitap ayrımı, yedek ve s
   for (const kind of ['summaries', 'quotes', 'words', 'reviews'] as const) assert.equal((await listRecords(db, kind, null)).length, 0);
 });
 
-test('Kitap Masası: arama, süzme, örnek cümle, tarih ve özet metni', () => {
+test('Kitap Masası: arama, süzme, örnek cümle ve tarih', () => {
   const word = (id: string, text: string, extra = {}) => ({
     id, bookId: 'k', pageNumber: 1, word: text, meaning: '', example: '', comment: '', category: '', isFavorite: false, createdAt: 0, updatedAt: 0, ...extra,
   });
@@ -666,8 +711,6 @@ test('Kitap Masası: arama, süzme, örnek cümle, tarih ve özet metni', () => 
   assert.equal(shortDate(parseDate('5.3.2026', now)!), '05.03.2026');
   assert.equal(parseDate('31.12.2026', now), now);
   assert.deepEqual(['31.2.2026', '1.1.2027', 'dün', '5.3'].map((d) => parseDate(d, now)), [null, null, null, null]);
-  const text = summariesText({ title: 'Kitap', author: 'Yazar' } as Book, [{ id: 's', bookId: 'k', title: 'Bir', content: 'İçerik', createdAt: now, updatedAt: now }]);
-  assert.ok(text.startsWith('Kitap\nYazar') && text.includes('Bir\n31 Aralık 2026\n\nİçerik'));
 });
 
 test('okuma geçmişi kayıtlardan türetilir, eski kayıtları da gösterir', async () => {
@@ -740,4 +783,194 @@ test('zamanlayıcı: duraklama ve arka plan sayılmaz, süre hedefi aşmaz', () 
   assert.equal(elapsedOf(t, 900 * minute), 25 * minute);
   assert.equal(elapsedOf(t, 0), 10 * minute, 'saat geri alınırsa süre azalmaz');
   assert.deepEqual([clock(0), clock(59_001), clock(754_000), clock(3_600_000)], ['00:00', '01:00', '12:34', '1:00:00']);
+});
+
+async function bookWithRecords() {
+  const db = await freshDb();
+  const { files, stored } = memoryFiles({ a: PDF, yeni: `${PDF}yeni` });
+  const result = await importPdf(db, files, { uri: 'a', name: 'Kitap.pdf' });
+  assert.ok(result.status === 'added');
+  const id = result.book.id;
+  const at = { bookId: id, createdAt: 5, updatedAt: 5 };
+  await insertRecords(db, id, {
+    bookmarks: [2, 5].map((n) => ({ id: `y${n}`, pageNumber: n, title: `imi ${n}`, ...at })),
+    notes: [2, 5].map((n) => ({ id: `n${n}`, pageNumber: n, title: '', content: `not ${n}`, color: null, selectedText: null, ...at })),
+    highlights: [2, 5].map((n) => ({ id: `v${n}`, pageNumber: n, selectedText: `vurgu ${n}`, color: 'pink' as const, position: '[{"x":0.1,"y":0.2,"w":0.5,"h":0.1}]', ...at })),
+    chapters: [1, 4].map((n) => ({ id: `b${n}`, title: `Bölüm ${n}`, startPage: n, depth: 0, sortOrder: 0, ...at })),
+    readPages: [1, 2, 3, 4, 5],
+    sessions: [{ id: 'o', bookId: id, startedAt: 1000, endedAt: 61000, duration: 60, pagesRead: 2, startPage: 1, endPage: 2 }],
+    desk: {
+      quotes: [{ id: 'a5', pageNumber: 5, text: 'Söz *yıldızlı*', comment: '', color: null, isFavorite: false, ...at }],
+      words: [{ id: 'k2', pageNumber: 2, word: 'ışık', meaning: 'aydınlık', example: '', comment: '', category: '', isFavorite: false, ...at }],
+      summaries: [{ id: 'oz', title: 'Özet', content: '1. satır\n- madde', ...at }],
+      reviews: [{ id, rating: 4, comment: 'iyi', strengths: '', weaknesses: '', favoriteChapter: '', reread: null, ...at }],
+    },
+  }, 5);
+  return { db, files, stored, id, book: (await listBooks(db))[0] };
+}
+
+test('PDF araçları: seçme, taşıma, döndürme ve bölme', () => {
+  assert.deepEqual(parseRanges('1-3, 7, 9-', 10), [1, 2, 3, 7, 9, 10]);
+  for (const bad of ['', '0', '11', '3-1', 'a', '1,,2', '1-11']) assert.equal(parseRanges(bad, 10), null, bad);
+  const items = pagesOf(0, 5);
+  const order = (list: { page: number }[]) => list.map((i) => i.page).join('');
+  assert.equal(order(movePages(items, new Set(['0:4', '0:2']), 1)), '24135');
+  assert.equal(order(movePages(items, new Set(['0:1']), 5)), '23451');
+  assert.equal(order(movePages(items, new Set(['0:5']), 2)), '15234');
+  let turned = items;
+  for (let i = 0; i < 5; i++) turned = rotatePages(turned, new Set(['0:3']));
+  assert.deepEqual(turned.map((i) => i.rotate), [0, 0, 90, 0, 0]);
+  assert.deepEqual(splitEvery(items, 2).map((p) => order(p.items)), ['12', '34', '5']);
+  assert.deepEqual(splitAt(items, new Set(['0:1', '0:4'])).map((p) => order(p.items)), ['123', '45']);
+  const chapters = [{ startPage: 2, depth: 0, title: 'Bir' }, { startPage: 3, depth: 1, title: 'alt' }, { startPage: 4, depth: 0, title: 'İki' }] as Chapter[];
+  assert.deepEqual(splitByChapters(items, chapters).map((p) => [p.name, order(p.items)]), [['Başlangıç', '1'], ['Bir', '23'], ['İki', '45']]);
+  // İlk kaynaktan yalnızca kullanılan pay, ötekinin tamamı okunur.
+  assert.equal(estimateBytes([...items.slice(0, 1), ...pagesOf(1, 2)], [{ size: 100, pageCount: 5 }, { size: 50, pageCount: 9 }]), 70);
+});
+
+test('vurgu yeri sayfayla birlikte döner', () => {
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+  const [r] = turnRects([{ x: 0.1, y: 0.2, w: 0.5, h: 0.1 }], 90);
+  assert.ok(near(r.x, 0.7) && near(r.y, 0.1) && near(r.w, 0.1) && near(r.h, 0.5));
+  const [full] = turnRects(turnRects([{ x: 0.1, y: 0.2, w: 0.5, h: 0.1 }], 270), 90);
+  assert.ok(near(full.x, 0.1) && near(full.y, 0.2) && near(full.w, 0.5) && near(full.h, 0.1));
+});
+
+test('yeni PDF: yalnızca kalan sayfaların kayıtları aktarılır, asıl kitap değişmez', async () => {
+  const { db, files, stored, id, book } = await bookWithRecords();
+  const before = await collectRecords(db, id);
+  const items = rotatePages(pagesOf(0, 6), new Set(['0:5'])).filter((i) => i.page >= 5).reverse();
+  const created = await addOutput(db, files, 'yeni', { title: 'Parça', author: 'Yazar', folderId: null }, [{ book, change: changeOf(items, 0) }], true);
+  const got = await collectRecords(db, created.id);
+  assert.deepEqual([got.bookmarks, got.notes, got.highlights, got.desk.quotes!].map((l) => l.map((r) => r.pageNumber)), [[2], [2], [2], [2]]);
+  assert.equal(got.desk.words!.length, 0);
+  assert.equal(got.desk.reviews![0].rating, 4);
+  assert.notEqual(got.highlights[0].position, before.highlights[1].position);
+  // 4. sayfada başlayan bölüm, kalan ilk sayfasından (5 → 2) başlar.
+  assert.deepEqual(got.chapters.map((c) => [c.title, c.startPage]), [['Bölüm 4', 2]]);
+  assert.deepEqual(await collectRecords(db, id), before);
+  assert.equal(stored.size, 2);
+  // Aynı çıktı ikinci kez eklenmez, artık dosya bırakmaz.
+  await assert.rejects(addOutput(db, files, 'yeni', { title: 'x', author: '', folderId: null }, [], false), /zaten var/);
+  assert.equal(stored.size, 2);
+});
+
+test('asıl PDF değişince hiçbir not kaybolmaz; hata olursa her şey eski hâlinde kalır', async () => {
+  const { db, files, stored, id } = await bookWithRecords();
+  await savePosition(db, id, 5, 0.8, 1);
+  const [book] = await listBooks(db);
+  const before = await collectRecords(db, id);
+  const change = changeOf(pagesOf(0, 6).filter((i) => i.page !== 2), 0);
+  await assert.rejects(replaceOutput(db, { ...files, size: () => { throw new Error('disk'); } }, 'yeni', [{ book, change }], 5), /disk/);
+  assert.deepEqual(await collectRecords(db, id), before);
+  assert.deepEqual([...stored.keys()], [book.filePath]);
+
+  await replaceOutput(db, files, 'yeni', [{ book, change }], 5);
+  const after = await collectRecords(db, id);
+  assert.deepEqual(after.notes.map((n) => [n.content, n.pageNumber]), [['not 2', 1], ['not 5', 4]]);
+  assert.deepEqual(after.bookmarks.map((n) => n.pageNumber), [1, 4]);
+  assert.equal(after.desk.words![0].pageNumber, 1);
+  assert.deepEqual(after.highlights.map((h) => h.pageNumber), [4]);
+  assert.deepEqual(after.readPages, [1, 2, 3, 4]);
+  assert.equal(after.desk.summaries!.length, 1);
+  assert.equal((await listSessions(db)).length, 1);
+  const now = (await listBooks(db))[0];
+  assert.deepEqual([now.lastReadPage, now.pageCount, now.title], [4, null, 'Kitap']);
+  assert.deepEqual([...stored.keys()], [now.filePath]);
+});
+
+test('birleştirme: her kitabın kaydı kendi sayfalarına, bölümü olmayana kitap adı', async () => {
+  const { db, files, book } = await bookWithRecords();
+  const second = await importPdf(db, memoryFiles({ b: `${PDF}2` }).files, { uri: 'b', name: 'İkinci.pdf' });
+  assert.ok(second.status === 'added');
+  await addNote(db, second.book.id, { pageNumber: 1, title: '', content: 'öteki', color: null, selectedText: null });
+  const items = [...pagesOf(0, 6), ...pagesOf(1, 3)];
+  const sources = [{ book, change: changeOf(items, 0) }, { book: second.book, change: changeOf(items, 1) }];
+  const created = await addOutput(db, files, 'yeni', { title: 'Birleşik', author: '', folderId: null }, sources, true);
+  const got = await collectRecords(db, created.id);
+  assert.deepEqual(got.notes.map((n) => [n.content, n.pageNumber]), [['not 2', 2], ['not 5', 5], ['öteki', 7]]);
+  assert.deepEqual(got.chapters.map((c) => [c.title, c.startPage]), [['Bölüm 1', 1], ['Bölüm 4', 4], ['İkinci', 7]]);
+  assert.equal((await listBooks(db)).find((b) => b.id === created.id)!.chaptersImported, true);
+});
+
+test('yedek: bozuk ve yarım dosya bildirilir, sağlam kitaplar gelir', async () => {
+  const db = await freshDb();
+  const files = memoryFiles({ a: PDF, b: `${PDF}2`, c: `${PDF}3` }).files;
+  for (const key of ['a', 'b', 'c']) await importPdf(db, files, { uri: key, name: `${key}.pdf` });
+  const manifest = await collect(db);
+  const titles = manifest.books.map((b) => b.title);
+  const stored = new Map<string, string>();
+  const other = await freshDb();
+  assert.deepEqual(await restore(other, manifest, { body: 'veriXeriveri', stored }), { added: 2, existing: 0, damaged: [titles[1]] });
+  assert.deepEqual([...stored.keys()].sort(), (await listBooks(other)).map((b) => b.filePath).sort());
+  const cut = await freshDb();
+  assert.deepEqual(await restore(cut, manifest, { body: 'verive' }), { added: 1, existing: 0, damaged: titles.slice(1) });
+  // Dosyası kayıp kitap yedeğe girmez ama adı bildirilir.
+  assert.deepEqual((await collectManifest(db, async (p) => (p === manifest.books[0].filePath ? null : { size: 4, hash: '' }))).missing, [titles[0]]);
+});
+
+test('yedek: hata olursa mevcut veri ve dosyalar aynen kalır', async () => {
+  const { db } = await bookWithRecords();
+  const manifest = await collect(db);
+  const other = await freshDb();
+  const mine = await importPdf(other, memoryFiles({ b: `${PDF}2` }).files, { uri: 'b', name: 'benim.pdf' });
+  assert.ok(mine.status === 'added');
+  const stored = new Map([[mine.book.filePath, 'b']]);
+  const broken = structuredClone(manifest);
+  const folder = { id: 'f', name: 'Klasör', parentId: null, createdAt: 1 };
+  broken.folders = [folder, folder];
+  const folders = await listFolders(other);
+  await assert.rejects(restore(other, broken, { stored }));
+  assert.deepEqual((await listBooks(other)).map((b) => b.title), ['benim']);
+  assert.deepEqual(await listFolders(other), folders);
+  assert.deepEqual([...stored.keys()], [mine.book.filePath]);
+  assert.equal((await restore(other, manifest, { stored })).added, 1);
+});
+
+test('yedek: çakışan kitapta cihazdaki kayıt korunur, istenirse eksikler eklenir', async () => {
+  const { db, files, id, book } = await bookWithRecords();
+  const manifest = await collect(db);
+  await updateNote(db, 'n2', { pageNumber: 2, title: '', content: 'cihazda değişti', color: null });
+  await deleteMark(db, 'note', 'n5');
+  assert.deepEqual(await restore(db, manifest), { added: 0, existing: 1, damaged: [] });
+  assert.equal((await listNotes(db, id)).length, 1);
+  await restore(db, manifest, { merge: true });
+  assert.deepEqual((await listNotes(db, id)).map((n) => n.content), ['cihazda değişti', 'not 5']);
+
+  // PDF'i sonradan değiştirilen kitabın yedekteki hâli ayrı kitap olur; kayıtlar karışmaz.
+  await replaceOutput(db, files, 'yeni', [{ book, change: changeOf(pagesOf(0, 4), 0) }], 4);
+  assert.deepEqual(await restore(db, manifest), { added: 1, existing: 0, damaged: [] });
+  const copy = (await listBooks(db)).find((b) => b.id !== id)!;
+  assert.equal(copy.title, 'Kitap (yedekteki sürüm)');
+  assert.deepEqual((await listNotes(db, copy.id)).map((n) => n.content), ['not 2', 'not 5']);
+  assert.equal((await listNotes(db, id)).length, 2);
+  assert.equal((await listSessions(db)).length, 2);
+});
+
+test('işlem: hata bütün yazmaları geri alır', async () => {
+  const db = await freshDb();
+  const before = await listFolders(db);
+  await assert.rejects(transaction(db, async () => { await createFolder(db, 'X', null); throw new Error('dur'); }), /dur/);
+  assert.deepEqual(await listFolders(db), before);
+});
+
+test('dışa aktarma: TXT, Markdown, JSON ve PDF', async () => {
+  const { db, id } = await bookWithRecords();
+  const books = await collectExport(db, id);
+  const every = new Set(EXPORT_KINDS.map((k) => k.key));
+  const blocks = exportBlocks(books, every);
+  const text = toText(blocks);
+  for (const part of ['Kitap\n=====', 'not 2', '“Söz *yıldızlı*”', 'ışık', 'Bölüm 4 · sayfa 4', 'Sayfa 5 · Bölüm 4', 'Puan: 4 / 5', '1 dk']) assert.ok(text.includes(part), part);
+  const markdown = toMarkdown(blocks);
+  for (const part of ['# Kitap', '## Notlar', '> Söz \\*yıldızlı\\*', '1\\. satır  \n\\- madde']) assert.ok(markdown.includes(part), part);
+  const only = exportBlocks(books, new Set(['notes']));
+  assert.ok(!toText(only).includes('Puan') && toText(only).includes('not 5'));
+  const json = JSON.parse(toJson(books, every, 0));
+  assert.equal(json.books[0].notes[0].createdAt, '1970-01-01T00:00:00.005Z');
+  assert.ok(!JSON.stringify(json).includes('books/') && !JSON.stringify(json).includes('bookId'));
+  assert.deepEqual(Object.keys(JSON.parse(toJson(books, new Set(['quotes']))).books[0]), ['title', 'author', 'quotes']);
+  const font = (name: string) => new Uint8Array(readFileSync(`assets/fonts/Lora-${name}.ttf`));
+  const pdf = Buffer.from(toPdf(blocks, { regular: font('Regular'), bold: font('Bold') }, 'Kitap')).toString('latin1');
+  assert.ok(pdf.startsWith('%PDF-1.7') && pdf.endsWith('%%EOF\n'));
+  assert.equal(Number(pdf.match(/startxref\n(\d+)/)![1]), pdf.lastIndexOf('xref\n0'));
 });

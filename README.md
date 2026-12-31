@@ -20,7 +20,7 @@ npx eas-cli@latest update --branch main --environment production --message "..."
 ## Kontroller
 ```bash
 npm run typecheck
-npm test                # veritabanı, içe aktarma, arama, sesli okuma, süre ölçümü, yedek
+npm test                # veritabanı, içe aktarma, arama, sesli okuma, süre ölçümü, PDF araçları, dışa aktarma, yedek
 npm run build:pdf       # pdfjs-dist güncellenince assets/pdfjs/engine.html'i yeniden üretir
 ```
 
@@ -43,13 +43,14 @@ Dosya 512 KB'lık parçalar hâlinde istenir; yalnızca yakındaki sayfalar (en 
 - Metin görünümü (yeniden akış) PDF'in metin katmanını kullanır: tablo, formül ve vektör çizimlerin düzeni korunmaz, metni olmayan taramalar resim olarak görünür, kıvrılma efekti yoktur.
 - Gerçek iPhone/Android cihazda henüz doğrulanmadı; testler tarayıcıda ve Node'da yapıldı.
 - Taranmış (görüntü) PDF'lerde seçim, arama ve sesli okuma çalışmaz; OCR yok.
-- Parola korumalı PDF açılmaz.
 - Sayfa kıvrılması WebGL ile yapılır; yalnızca yakınlaştırılmış açık kitapta kaydırmalı geçişe dönülür. Sayfa sesleri gerçek kayıttır: OpenGameArt, CC0 (`game-sound-effects` paketinden; kırpılıp ses düzeyi eşitlendi).
 - Sistem parlaklığı değiştirilmez; yalnızca sayfa görüntüsü karartılır.
 - Sesli okuma ekran kilitlenince duraklar; arka planda çalmaz.
 - Taranmış kitabın kendi metin katmanındaki yanlış tanınmış harfler düzeltilemez; olduğu gibi okunur.
 - Açık kitap (çift sayfa) yalnızca sayfa sayfa modunda.
-- Yedek dosyası şifresizdir.
+- Yedek dosyası şifresizdir; uygulama ayarları yedeğe girmez.
+- PDF araçları parolalı PDF'te çalışmaz ve bir işlemde en çok 150 MB PDF'i belleğe alır. Birleştirilecek PDF önce kitaplığa eklenmelidir.
+- PDF dışa aktarmada yazı tipinde bulunmayan harfler (Arapça, emoji) kutu olarak görünür.
 
 - İçindekiler (PDF'te varsa), parolalı PDF açma (parola saklanmaz; bu kitaplarda rafta kapak üretilmez) ve PDF'teki yazar adını alma desteklenir.
 

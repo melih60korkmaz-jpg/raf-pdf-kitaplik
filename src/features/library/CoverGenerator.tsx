@@ -12,14 +12,14 @@ const TIMEOUT_MS = 60_000;
 /** Kapağı olmayan kitapları görünmeyen bir motorda sırayla işler. */
 export function CoverGenerator() {
   const { books, addCover } = useLibrary();
-  const reading = usePathname().startsWith('/reader/');
+  const path = usePathname();
   // Başarısız kitap bu oturumda tekrar denenmez; rafta renkli sırtla kalır.
   const [failed, setFailed] = useState<ReadonlySet<string>>(new Set());
   const giveUp = useCallback((id: string) => setFailed((current) => new Set(current).add(id)), []);
 
   const next = books.find((b) => b.pageCount === null && !failed.has(b.id) && bookFileExists(b.filePath));
-  // Okuyucu açıkken bellek ona bırakılır.
-  if (!next || reading) return null;
+  // Okuyucu veya PDF araçları açıkken bellek onlara bırakılır.
+  if (!next || path.startsWith('/reader/') || path.startsWith('/tools/')) return null;
   return <CoverJob key={next.id} book={next} onCover={addCover} onFail={giveUp} />;
 }
 
@@ -39,8 +39,7 @@ function CoverJob({ book, onCover, onFail }: JobProps) {
   return (
     <View style={styles.hidden}>
       <EngineView
-        filePath={book.filePath}
-        fileSize={book.fileSize}
+        sources={[{ path: book.filePath, size: book.fileSize }]}
         onFail={fail}
         onMessage={(message) => {
           if (message.type === 'cover') onCover(book.id, message.pageCount, message.image, message.author).catch(fail);

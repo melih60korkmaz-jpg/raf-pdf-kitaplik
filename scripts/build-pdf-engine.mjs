@@ -2,8 +2,26 @@
 import { build } from 'esbuild';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { dirname } from 'node:path';
 
 const require = createRequire(import.meta.url);
+
+/**
+ * PDF.js sayfaları ayıklayıp sıralayabiliyor ama döndüremiyor. Ayıklama isteğine `rotate` (sayfa sırası → derece)
+ * alanı eklenir. Kütüphane güncellenip bu satırlar değişirse derleme sessizce bozulmaz, hata verir.
+ */
+function addRotation(source) {
+  const patch = (from, to) => {
+    if (source.split(from).length !== 2) throw new Error(`PDF.js döndürme yaması uymuyor: ${from}`);
+    source = source.replace(from, () => to);
+  };
+  patch(
+    'this.oldPages[newPageIndex] = new PageData(page, documentData);',
+    'this.oldPages[newPageIndex] = Object.assign(new PageData(page, documentData), { rafRotate: pageInfo.rotate?.[i] ?? 0 });',
+  );
+  patch('pageDict.set("Rotate", rotate);', 'pageDict.set("Rotate", (rotate + this.oldPages[pageIndex].rafRotate) % 360);');
+  return source;
+}
 
 /** Worker kaynağı metin olarak gömülür: hem ayrı iş parçacığında hem yedek olarak aynı kopya kullanılır. */
 const workerPlugin = {
@@ -11,8 +29,9 @@ const workerPlugin = {
   setup({ onResolve, onLoad }) {
     onResolve({ filter: /^raf:pdf-worker$/ }, () => ({ path: 'worker', namespace: 'raf' }));
     onLoad({ filter: /.*/, namespace: 'raf' }, async () => {
+      const path = require.resolve('pdfjs-dist/legacy/build/pdf.worker.mjs');
       const worker = await build({
-        entryPoints: [require.resolve('pdfjs-dist/legacy/build/pdf.worker.mjs')],
+        stdin: { contents: addRotation(await readFile(path, 'utf8')), resolveDir: dirname(path), loader: 'js' },
         bundle: true,
         minify: true,
         format: 'iife',

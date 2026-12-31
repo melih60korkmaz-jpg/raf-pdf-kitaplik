@@ -22,7 +22,8 @@ export interface Manifest {
   readPages?: Record<string, number[]>;
   /** Özet, alıntı, kelime ve değerlendirmeler. */
   desk?: { [K in keyof DeskRecords]?: DeskRecords[K][] };
-  files: { path: string; size: number }[];
+  /** `hash` (MD5) eski yedeklerde bulunmaz. */
+  files: { path: string; size: number; hash?: string }[];
 }
 
 export const MAGIC = 'RAFB1\n';
@@ -37,12 +38,14 @@ export interface Writer {
   write(bytes: Uint8Array): Promise<void>;
 }
 
-export async function copyBytes(from: Reader, to: Writer, size: number): Promise<void> {
+/** Kaynak erken biterse RangeError verir. */
+export async function copyBytes(from: Reader, to: Writer, size: number, onProgress?: (copied: number) => void): Promise<void> {
   for (let left = size; left > 0; ) {
     const chunk = await from.read(Math.min(CHUNK, left));
-    if (chunk.length === 0) throw new Error('Dosya beklenenden kısa');
+    if (chunk.length === 0) throw new RangeError('Dosya beklenenden kısa');
     await to.write(chunk);
     left -= chunk.length;
+    onProgress?.(size - left);
   }
 }
 

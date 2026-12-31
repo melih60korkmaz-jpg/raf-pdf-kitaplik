@@ -66,21 +66,30 @@ function startWorker(): Promise<void> {
 }
 
 const workerReady = startWorker();
-let transport: InstanceType<typeof pdfjs.PDFDataRangeTransport> | null = null;
+/** Kaynak numarası → açık dosya; okuyucuda yalnızca 0 vardır, birleştirmede birden çok. */
+const transports: InstanceType<typeof pdfjs.PDFDataRangeTransport>[] = [];
+let received: ((bytes: number) => void) | null = null;
+
+export const onRangeData = (listener: typeof received) => (received = listener);
 
 /** React Native'in `range` isteğine verdiği yanıt. */
-export function receiveData(begin: number, base64: string) {
+export function receiveData(begin: number, base64: string, source = 0) {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  transport?.onDataRange(begin, bytes);
+  transports[source]?.onDataRange(begin, bytes);
+  received?.(bytes.length);
 }
 
 /** Parola isteyen dosyada `onPassword` verilmezse açma işlemi hata ile biter. */
-export async function openDocument(length: number, onPassword?: (submit: (value: string) => void, wrong: boolean) => void) {
+export async function openDocument(
+  length: number,
+  onPassword?: (submit: (value: string) => void, wrong: boolean) => void,
+  source = 0,
+) {
   await workerReady;
-  transport = new pdfjs.PDFDataRangeTransport(length, null);
-  transport.requestDataRange = (begin: number, end: number) => post({ type: 'range', begin, end });
+  const transport = (transports[source] = new pdfjs.PDFDataRangeTransport(length, null));
+  transport.requestDataRange = (begin: number, end: number) => post({ type: 'range', begin, end, source });
   const task = pdfjs.getDocument({
     range: transport,
     rangeChunkSize: 512 * 1024,

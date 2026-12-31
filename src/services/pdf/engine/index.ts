@@ -2,6 +2,7 @@
 import { cover } from './cover.ts';
 import { post, receiveData } from './document.ts';
 import { readerCommands } from './reader.ts';
+import { toolBuild, toolOpen, toolRead, toolThumbs } from './tools.ts';
 
-window.raf = { cover, data: receiveData, ...readerCommands };
+window.raf = { cover, data: receiveData, toolOpen, toolThumbs, toolBuild, toolRead, ...readerCommands };
 post({ type: 'ready' });

@@ -30,12 +30,13 @@ export const bookFiles: BookFiles = {
 
 export const bookFileExists = (path: string) => fileAt(path).exists;
 
-/** Uygulama kopyalama sırasında kapandıysa kalan geçici dosyaları siler. Kitap dosyalarına dokunmaz. */
+/** Uygulama kopyalama veya geri yükleme sırasında kapandıysa kalan geçici dosyaları siler. Kitap dosyalarına dokunmaz. */
 export function cleanUpTempFiles(): void {
-  const directory = booksDirectory();
-  if (!directory.exists) return;
-  for (const entry of directory.list()) {
-    if (entry instanceof File && entry.name.startsWith('.tmp-')) entry.delete();
+  for (const directory of [booksDirectory(), new Directory(Paths.document, 'covers')]) {
+    if (!directory.exists) continue;
+    for (const entry of directory.list()) {
+      if (entry instanceof File && entry.name.startsWith('.tmp-')) entry.delete();
+    }
   }
 }
 
@@ -44,7 +45,8 @@ export const fileUri = (path: string) => fileAt(path).uri;
 /** Kapağı diske yazar ve göreli yolunu döndürür. */
 export async function saveCover(bookId: string, base64: string): Promise<string> {
   new Directory(Paths.document, 'covers').create({ intermediates: true, idempotent: true });
-  const path = `covers/${bookId}.jpg`;
+  // Ad her seferinde değişir; dosyası değiştirilen kitapta önbellekteki eski kapak görünmesin.
+  const path = `covers/${bookId}-${Date.now().toString(36)}.jpg`;
   await fileAt(path).write(base64, { encoding: 'base64' });
   return path;
 }

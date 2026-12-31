@@ -67,9 +67,26 @@ export interface OutlineItem {
   depth: number;
 }
 
+/** Üretilecek PDF'in bir sayfası: hangi kaynağın kaçıncı sayfası ve eklenecek dönüş. */
+export interface OutputPage {
+  source: number;
+  page: number;
+  rotate: 0 | 90 | 180 | 270;
+}
+
+export type ToolMessage =
+  | { type: 'tool-opened'; source: number; pageCount: number }
+  | { type: 'tool-thumb'; source: number; page: number; image: string; ratio: number }
+  /** Kaynaklardan şimdiye kadar okunan bayt. */
+  | { type: 'tool-progress'; loaded: number }
+  | { type: 'tool-output'; size: number }
+  | { type: 'tool-chunk'; begin: number; end: number; data: string }
+  /** `source`: açılamayan kaynak; -1 çıktı üretilemedi. */
+  | { type: 'tool-error'; source: number; message: 'password' | 'open' | 'build' };
+
 export type EngineMessage =
   | { type: 'ready' }
-  | { type: 'range'; begin: number; end: number }
+  | { type: 'range'; begin: number; end: number; source: number }
   | { type: 'cover'; pageCount: number; image: string; author: string }
   | { type: 'password'; wrong: boolean }
   | { type: 'outline'; items: OutlineItem[] }
@@ -83,4 +100,5 @@ export type EngineMessage =
   | { type: 'highlight-tap'; id: string }
   | { type: 'search'; query: string; matches: SearchMatch[]; done: boolean }
   | { type: 'page-text'; page: number; pages: { page: number; lines: TextLine[] }[] }
+  | ToolMessage
   | { type: 'error'; message: string };

@@ -50,20 +50,26 @@ export async function listRecords<K extends DeskKind>(db: SqlDb, kind: K, bookId
   return rows.map((row) => ('isFavorite' in row ? { ...row, isFavorite: row.isFavorite === 1 } : { ...row })) as unknown as DeskRecords[K][];
 }
 
-/** Aynı kimlik varsa günceller, yoksa ekler. */
-export async function saveRecord<K extends DeskKind>(db: SqlDb, kind: K, record: DeskRecords[K]): Promise<void> {
+async function write<K extends DeskKind>(db: SqlDb, kind: K, record: DeskRecords[K], conflict: (columns: string[]) => string): Promise<void> {
   const { table, columns } = TABLES[kind];
   const entries = Object.entries(columns) as [keyof DeskRecords[K], string][];
   const names = entries.map(([, column]) => column);
   await db.runAsync(
-    `INSERT INTO ${table} (${names.join(', ')}) VALUES (${names.map(() => '?').join(',')})
-     ON CONFLICT(id) DO UPDATE SET ${names.filter((n) => n !== 'id').map((n) => `${n} = excluded.${n}`).join(', ')}`,
+    `INSERT INTO ${table} (${names.join(', ')}) VALUES (${names.map(() => '?').join(',')}) ${conflict(names)}`,
     entries.map(([field]) => {
       const value = record[field] as SqlValue | boolean | undefined;
       return typeof value === 'boolean' ? Number(value) : (value ?? null);
     }),
   );
 }
+
+/** Aynı kimlik varsa günceller, yoksa ekler. */
+export const saveRecord = <K extends DeskKind>(db: SqlDb, kind: K, record: DeskRecords[K]) =>
+  write(db, kind, record, (names) => `ON CONFLICT(id) DO UPDATE SET ${names.filter((n) => n !== 'id').map((n) => `${n} = excluded.${n}`).join(', ')}`);
+
+/** Yalnızca yoksa ekler; var olan kayıt (kitap başına tek değerlendirme dahil) korunur. */
+export const insertRecord = <K extends DeskKind>(db: SqlDb, kind: K, record: DeskRecords[K]) =>
+  write(db, kind, record, () => 'ON CONFLICT DO NOTHING');
 
 export async function deleteRecord(db: SqlDb, kind: DeskKind, id: string): Promise<void> {
   await db.runAsync(`DELETE FROM ${TABLES[kind].table} WHERE id = ?`, [id]);

@@ -432,8 +432,7 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
         <EngineView
           key={attempt}
           ref={engine}
-          filePath={book.filePath}
-          fileSize={book.fileSize}
+          sources={[{ path: book.filePath, size: book.fileSize }]}
           reader={initial}
           onMessage={onMessage}
           onFail={setError}

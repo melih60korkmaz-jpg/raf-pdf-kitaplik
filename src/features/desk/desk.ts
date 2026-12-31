@@ -47,11 +47,6 @@ export function exampleSentence(sentences: string[], word: string): string {
   return found.find((s) => searchKey(s).split(/[^\p{L}\p{N}]+/u).some((part) => part.startsWith(key))) ?? found[0] ?? '';
 }
 
-export function summariesText(book: Book, summaries: Summary[]): string {
-  const parts = summaries.map((s) => `${s.title}\n${formatDate(s.createdAt)}\n\n${s.content}`);
-  return [`${book.title}\n${book.author}`, ...parts].join('\n\n———\n\n') + '\n';
-}
-
 /** "5.3.2026" → o günün öğlesi; geçersiz veya gelecekteki tarih null. */
 export function parseDate(text: string, now = Date.now()): number | null {
   const [, day, month, year] = text.trim().match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/)?.map(Number) ?? [];
