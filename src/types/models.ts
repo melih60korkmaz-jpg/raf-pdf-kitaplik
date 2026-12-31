@@ -201,7 +201,13 @@ export interface Settings {
   brightness: number;
   keepAwake: boolean;
   speechRate: number;
+  /** Telefonun sesi. */
   speechVoice: string;
+  /** device: telefonun kendi sesi, neural: ses sunucusundaki yapay zekâ sesi. */
+  speechEngine: 'device' | 'neural';
+  neuralVoice: string;
+  voiceServer: string;
+  voiceCode: string;
   onboardingDone: boolean;
   /** Mağazadan son okunan Pro sahipliği. */
   proUnlocked: boolean;

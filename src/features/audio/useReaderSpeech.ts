@@ -3,12 +3,11 @@ import { useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { useSettings } from '../settings/SettingsProvider';
-import { SpeechController, type SpeechState } from './speechController';
-
-/** Kullanıcı ses seçmediyse, telefona indirilmiş gelişmiş Türkçe ses varsa o kullanılır. */
-export function bestTurkishVoice(voices: Speech.Voice[]): string | undefined {
-  return voices.find((v) => v.language.toLowerCase().startsWith('tr') && v.quality === 'Enhanced')?.identifier;
-}
+import { bestTurkishVoice, deviceRate } from './deviceVoices';
+import { NeuralSpeaker } from './neuralSpeaker';
+import { neuralClip } from './neuralVoice';
+import { IDLE, SpeechController, type SpeechState } from './speechController';
+import { useClips } from './useClipPlayer';
 
 interface Options {
   requestPage: (page: number) => void;
@@ -20,7 +19,8 @@ export function useReaderSpeech(options: Options) {
   const { settings } = useSettings();
   const latest = useRef({ options, settings });
   latest.current = { options, settings };
-  const [state, setState] = useState<SpeechState>({ status: 'idle', page: 1, index: 0, total: 0, notice: null });
+  const [state, setState] = useState<SpeechState>(IDLE);
+  const clips = useClips();
 
   const automatic = useRef<string | undefined>(undefined);
   useEffect(() => {
@@ -35,25 +35,39 @@ export function useReaderSpeech(options: Options) {
     return () => subscription.remove();
   }, []);
 
+  const [neural] = useState(
+    () => new NeuralSpeaker((text, signal) => neuralClip(latest.current.settings, latest.current.settings.neuralVoice, text, signal), clips),
+  );
   const [controller] = useState(
     () =>
       new SpeechController(
         {
-          speak: (text, { onDone, onError }) =>
+          speak: (text, callbacks) => {
+            const { speechEngine, speechVoice, speechRate } = latest.current.settings;
+            if (speechEngine === 'neural') return neural.speak(text, callbacks);
             Speech.speak(text, {
               language: 'tr-TR',
-              voice: latest.current.settings.speechVoice || automatic.current,
-              rate: latest.current.settings.speechRate,
+              voice: speechVoice || automatic.current,
+              rate: deviceRate(speechRate),
               useApplicationAudioSession: false,
-              onDone,
-              onError,
-            }),
-          stop: () => void Speech.stop(),
+              onDone: callbacks.onDone,
+              onError: () => callbacks.onError(),
+            });
+          },
+          prepare: (texts) => latest.current.settings.speechEngine === 'neural' && neural.prepare(texts),
+          stop: () => {
+            neural.stop();
+            void Speech.stop();
+          },
         },
         (page) => latest.current.options.requestPage(page),
         () => latest.current.options.pageCount,
         (next, sentence) => {
           setState(next);
+          if (next.status === 'idle') {
+            neural.release();
+            clips.release();
+          }
           latest.current.options.onSentence(sentence === null ? null : next.page, sentence ?? '');
         },
       ),
@@ -68,7 +82,13 @@ export function useReaderSpeech(options: Options) {
     };
   }, [controller]);
 
-  useEffect(() => controller.restartSentence(), [controller, settings.speechRate, settings.speechVoice]);
+  // Yapay zekâ sesinin hızı çalarken değişir; telefonun sesi cümleyi yeni hızla baştan okur.
+  const deviceSpeed = settings.speechEngine === 'device' ? settings.speechRate : 0;
+  useEffect(() => {
+    // Eski sesle hazırlanan cümleler bırakılır.
+    neural.release();
+    controller.restartSentence();
+  }, [controller, neural, deviceSpeed, settings.speechVoice, settings.speechEngine, settings.neuralVoice]);
 
   return { state, controller };
 }

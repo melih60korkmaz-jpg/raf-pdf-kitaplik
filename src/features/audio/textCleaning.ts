@@ -8,6 +8,8 @@ export interface Sentence {
   mark: string;
   /** Cümleden sonraki duraklama (ms). */
   pause: number;
+  /** Sayfadaki paragraf sırası. */
+  paragraph?: number;
 }
 
 export interface PageText {
@@ -23,6 +25,19 @@ const HEADING_WORD = /^(\d+\.?\s*)?(bölüm|kısım|ünite|kitap|chapter|part)\b
 const ABBREVIATIONS = new Set(['dr', 'prof', 'doç', 'yrd', 'av', 'sn', 'vb', 'vs', 'bkz', 'örn', 'yy', 'no', 'st', 'mr', 'mrs', 'hz', 'alb', 'gen', 'çev', 'ed', 'cad', 'sok', 'mah']);
 export const LINE_END_HYPHEN = /\p{L}[-\u00ad\u2010\u2011¬]$/u;
 const ENDS = /[.!?…:;]["”’»)\]]*$/;
+
+const ROMAN = /^(?=[IVX])(X{0,3})(IX|IV|V?I{0,3})$/;
+const ORDINALS = ['', 'birinci', 'ikinci', 'üçüncü', 'dördüncü', 'beşinci', 'altıncı', 'yedinci', 'sekizinci', 'dokuzuncu'];
+const TENS = ['', 'on ', 'yirmi ', 'otuz '];
+
+/** "XIX" → "on dokuzuncu"; 1–39 arası. */
+function romanOrdinal(roman: string): string | null {
+  const parts = ROMAN.exec(roman);
+  if (!parts) return null;
+  const units = ['', 'I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX'].indexOf(parts[2]);
+  const tens = parts[1].length;
+  return units ? TENS[tens] + ORDINALS[units] : ['', 'onuncu', 'yirminci', 'otuzuncu'][tens];
+}
 
 const edgeKey = (line: string) => trLower(line.replace(/\d+/g, '')).replace(/[^\p{L}]+/gu, ' ').trim();
 const edgesOf = (lines: TextLine[]) => [...lines.slice(0, 2), ...lines.slice(-2)].map((l) => edgeKey(l.text));
@@ -93,6 +108,8 @@ export function splitSentences(text: string): string[] {
     const word = /(\p{L}+)$/u.exec(text.slice(start, match.index))?.[1] ?? '';
     // "Dr. Ayşe", "A. Hamdi", "3. bölüm" veya içindekiler noktaları cümle sonu değildir.
     if (match[0].startsWith('.') && (ABBREVIATIONS.has(trLower(word)) || word.length === 1 || /^\.{4}/.test(match[0]))) continue;
+    // "II. Mehmet", "1. Dünya Savaşı"
+    if (match[0].startsWith('.') && ((word.length > 1 && ROMAN.test(word)) || /(?<!\d)\d{1,2}$/.test(text.slice(start, match.index)))) continue;
     if (next && next !== trUpper(next) && /\p{L}/u.test(next)) continue;
     sentences.push(text.slice(start, end).trim());
     start = end;
@@ -149,10 +166,12 @@ export function toSpeech(sentence: string): string {
     .replace(/&/g, ' ve ')
     .replace(/[•■□▪●◆★*_|~^#<>=\\{}]+/g, ' ');
   for (const [pattern, spoken] of SPOKEN) text = text.replace(pattern, spoken);
+  // "II. Mehmet" ve "XIX. yüzyıl"; tek harf ("V. Woolf") ad baş harfi olabilir.
+  text = text.replace(/(?<!\p{L})([IVX]{2,}|[IVX](?=\. (?:yüzyıl|bölüm|Dünya)))\.(?=\s\p{L})/gu, (all, roman: string) => romanOrdinal(roman) ?? all);
   // Taramada virgül yerine çıkan nokta: "Barron. söz konusu". "3. bölüm" ve "A. ile" korunur.
   text = text.replace(/(\p{L}{2})\.(?=\s\p{Ll})/gu, '$1,');
   // Büyük harfli başlıklar harf harf okunmasın.
-  text = text.replace(/(?<!\p{L})\p{Lu}{4,}(?!\p{L})/gu, (word) => word[0] + trLower(word.slice(1)));
+  text = text.replace(/(?<!\p{L})\p{Lu}{4,}(?!\p{L})/gu, (word) => (ROMAN.test(word) ? word : word[0] + trLower(word.slice(1))));
   return text
     .replace(/^[\s–—-]+/, '')
     .replace(/\s+([.,;:!?…])/g, '$1')
@@ -196,6 +215,7 @@ export function pageSentences(page: number, pages: PageText[]): Sentence[] {
         result.push({
           say,
           mark: joined === sentence ? part : sentence,
+          paragraph: i,
           pause: k < parts.length - 1 ? 0 : ends ? PARAGRAPH_PAUSE : SENTENCE_PAUSE,
         });
       });

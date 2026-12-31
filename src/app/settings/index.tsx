@@ -110,6 +110,13 @@ export default function SettingsScreen() {
           <ReaderPreferences />
         </Card>
         <Card style={styles.block}>
+          <Text variant="heading">Sesli okuma</Text>
+          <Text variant="caption" tone="secondary">
+            Kitaplarını okuyacak sesi dinleyerek seç.
+          </Text>
+          <Button label="Okuma sesini seç" icon="mic-outline" variant="secondary" onPress={() => router.push('/voices')} />
+        </Card>
+        <Card style={styles.block}>
           <Text variant="heading">Yedekleme</Text>
           <Text variant="caption" tone="secondary">
             Kitap dosyaları, klasörler ve bütün kayıtların tek dosyada yedeklenir. Geri yüklerken dosyaların bozulup
@@ -129,12 +136,12 @@ export default function SettingsScreen() {
           <Text variant="heading">Gizlilik politikası</Text>
           <Text variant="caption" tone="secondary">
             PDF dosyaların, kitap bilgilerin ve ayarların yalnızca bu cihazda saklanır. Uygulama bunları hiçbir
-            sunucuya göndermez; hesap, reklam ve analiz aracı kullanmaz. Cihazının sistem yedeği (ör. iCloud)
+            sunucuya göndermez (yapay zekâ sesi seçersen okunan cümleler dışında); hesap, reklam ve analiz aracı kullanmaz. Cihazının sistem yedeği (ör. iCloud)
             açıksa uygulama verileri o yedeğe dahil olabilir.
           </Text>
           <Text variant="caption" tone="secondary">
-            Fotoğraflarına yalnızca sen profil fotoğrafı seçtiğinde erişilir. Sesli okuma cihazın kendi ses motorunu
-            kullanır. Okuraf Pro ödemesini App Store alır; kart bilgin uygulamaya gelmez. Yedek dosyası yalnızca senin seçtiğin yere kaydedilir ve şifreli değildir. Kitabı veya
+            Fotoğraflarına yalnızca sen profil fotoğrafı seçtiğinde erişilir. Sesli okuma varsayılan olarak cihazın kendi
+            sesini kullanır. Yapay zekâ sesini sen açarsan yalnızca okunan cümleler, bağlandığın ses sunucusuna gönderilir; dosya ve kitap adı gitmez. Okuraf Pro ödemesini App Store alır; kart bilgin uygulamaya gelmez. Yedek dosyası yalnızca senin seçtiğin yere kaydedilir ve şifreli değildir. Kitabı veya
             uygulamayı silmek ilgili verileri de siler.
           </Text>
         </Card>

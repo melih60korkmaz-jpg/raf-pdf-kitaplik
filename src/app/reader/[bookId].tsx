@@ -568,6 +568,7 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
             <Chip label="Alıntı" selected={false} onPress={() => { setPicked(selection); setDialog('quote'); }} />
             {!!word && word.split(' ').length <= 3 && <Chip label="Kelime" selected={false} onPress={askWord} />}
             <Chip label="Not" selected={false} onPress={() => { setPicked(selection); setDialog('note'); }} />
+            <Chip label="Buradan dinle" selected={false} onPress={() => { clearSelection(); setAudio(true); speech.controller.start(selection.page, selection.text); }} />
           </View>
         </View>
       )}
@@ -586,7 +587,18 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
 
       {audio && (chrome || !overlay) && (
         <>
-          <AudioBar state={speech.state} controller={speech.controller} page={page} />
+          <AudioBar
+            state={speech.state}
+            controller={speech.controller}
+            book={book}
+            chapter={chapter?.title ?? null}
+            page={page}
+            pageCount={pageCount}
+            onVoices={() => {
+              speech.controller.pause();
+              router.push('/voices');
+            }}
+          />
           <Pressable
             accessibilityRole="button"
             onPress={() => {

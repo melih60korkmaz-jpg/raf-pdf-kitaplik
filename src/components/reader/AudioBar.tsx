@@ -1,33 +1,41 @@
-import * as Speech from 'expo-speech';
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, Pressable, StyleSheet, View } from 'react-native';
 
-import type { SpeechController, SpeechState } from '../../features/audio/speechController';
+import { neuralReady } from '../../features/audio/neuralVoice';
+import { CHARS_PER_SECOND, type SpeechController, type SpeechState } from '../../features/audio/speechController';
 import { useSettings } from '../../features/settings/SettingsProvider';
+import { fileUri } from '../../services/storage/bookFiles';
+import { voiceName } from '../../services/voice/voices';
 import { useTheme } from '../../theme/ThemeProvider';
-import { spacing } from '../../theme/tokens';
+import { radius, spacing } from '../../theme/tokens';
+import type { Book } from '../../types/models';
+import { formatDuration } from '../../features/statistics/reading';
 import { IconButton } from '../common/IconButton';
-import { Sheet } from '../common/Sheet';
 import { Text } from '../common/Text';
 
-const RATES = [0.75, 1, 1.25, 1.5, 1.75];
+export const RATES = [0.75, 0.9, 1, 1.1, 1.25, 1.5];
+export const rateLabel = (rate: number) => `${String(rate).replace('.', ',')}×`;
 
-export function AudioBar({ state, controller, page }: { state: SpeechState; controller: SpeechController; page: number }) {
+interface Props {
+  state: SpeechState;
+  controller: SpeechController;
+  book: Book;
+  chapter: string | null;
+  page: number;
+  pageCount: number;
+  onVoices: () => void;
+}
+
+export function AudioBar({ state, controller, book, chapter, page, pageCount, onVoices }: Props) {
   const { settings, updateSetting } = useSettings();
   const { colors } = useTheme();
-  const [voices, setVoices] = useState<Speech.Voice[] | null>(null);
-  const [picking, setPicking] = useState(false);
-
-  useEffect(() => {
-    Speech.getAvailableVoicesAsync().then(
-      (all) => setVoices(all.filter((v) => v.language.toLowerCase().startsWith('tr'))),
-      () => setVoices([]),
-    );
-  }, [picking]);
-
   const playing = state.status === 'playing';
+  const active = playing || state.status === 'paused';
   const toggle = () => (playing ? controller.pause() : state.status === 'paused' ? controller.resume() : controller.start(page));
-  const nextRate = RATES[(RATES.indexOf(settings.speechRate) + 1) % RATES.length];
+  const nextRate = RATES.find((rate) => rate > settings.speechRate) ?? RATES[0];
+  const at = active ? state.page : page;
+  // Sonraki sayfaların uzunluğu bilinmediği için okunan sayfaların ortalaması kullanılır.
+  const left = (state.charsLeft + Math.max(0, pageCount - at) * state.charsPerPage) / CHARS_PER_SECOND / settings.speechRate;
+  const neural = settings.speechEngine === 'neural';
 
   return (
     <View style={[styles.bar, { backgroundColor: colors.card, borderColor: colors.divider }]}>
@@ -36,69 +44,62 @@ export function AudioBar({ state, controller, page }: { state: SpeechState; cont
           {state.notice}
         </Text>
       )}
-      <View style={styles.controls}>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Okuma hızı ${settings.speechRate}`} onPress={() => updateSetting('speechRate', nextRate)} style={styles.rate}>
-          <Text variant="heading" tone="accent">
-            {String(settings.speechRate).replace('.', ',')}×
+      <View style={styles.header}>
+        {book.coverUri && <Image source={{ uri: fileUri(book.coverUri) }} style={styles.cover} accessibilityIgnoresInvertColors />}
+        <View style={styles.flex}>
+          <Text variant="caption" numberOfLines={1}>
+            {book.title}
           </Text>
-        </Pressable>
-        <IconButton icon="play-skip-back" label="Önceki cümle" onPress={() => controller.skip(-1)} />
-        {state.status === 'loading' ? (
-          <ActivityIndicator color={colors.accent} style={styles.rate} />
+          <Text variant="small" tone="secondary" numberOfLines={1}>
+            {[chapter, `Sayfa ${at}/${pageCount}`, `%${Math.round((at / Math.max(1, pageCount)) * 100)}`, active && left >= 60 && `yaklaşık ${formatDuration(left)} kaldı`].filter(Boolean).join(' · ')}
+          </Text>
+        </View>
+      </View>
+      <View style={styles.controls}>
+        <IconButton icon="play-skip-back" label="Önceki paragraf" onPress={() => controller.skip(-1)} />
+        <Jump label="−15" hint="Yaklaşık 15 saniye geri" onPress={() => controller.seek(-15)} />
+        {state.status === 'loading' || state.buffering ? (
+          <Pressable accessibilityRole="button" accessibilityLabel="Ses hazırlanıyor, duraklat" onPress={() => controller.pause()} style={styles.jump}>
+            <ActivityIndicator color={colors.accent} />
+          </Pressable>
         ) : (
           <IconButton icon={playing ? 'pause' : 'play'} label={playing ? 'Duraklat' : 'Sesli oku'} onPress={toggle} accent />
         )}
-        <IconButton icon="play-skip-forward" label="Sonraki cümle" onPress={() => controller.skip(1)} />
-        <IconButton icon="stop" label="Durdur" onPress={() => controller.stop()} />
-        <IconButton icon="mic-outline" label="Ses seç" onPress={() => setPicking(true)} />
+        <Jump label="+30" hint="Yaklaşık 30 saniye ileri" onPress={() => controller.seek(30)} />
+        <IconButton icon="play-skip-forward" label="Sonraki paragraf" onPress={() => controller.skip(1)} />
       </View>
-      <Text variant="small" tone="secondary" style={styles.center}>
-        {state.total ? `Sayfa ${state.page} · cümle ${state.index + 1}/${state.total}` : `Sayfa ${page}’den başlar`} · Ses
-        gelmiyorsa sessiz anahtarını ve ses düzeyini kontrol et.
-      </Text>
-      {picking && (
-        <Sheet title="Türkçe sesler" onClose={() => setPicking(false)}>
-          <ScrollView>
-            {[{ identifier: '', name: 'Otomatik (en doğal ses)', quality: '', language: 'tr-TR' }, ...(voices ?? [])].map((voice) => (
-              <Pressable
-                key={voice.identifier}
-                accessibilityRole="button"
-                onPress={() => {
-                  updateSetting('speechVoice', voice.identifier);
-                  setPicking(false);
-                }}
-                style={[styles.voice, { borderColor: colors.divider }]}>
-                <Text style={styles.flex}>
-                  {voice.name}
-                  {voice.quality === 'Enhanced' ? ' (gelişmiş)' : ''}
-                </Text>
-                {settings.speechVoice === voice.identifier && <Text tone="accent">✓</Text>}
-              </Pressable>
-            ))}
-            {!!voices?.length && !voices.some((v) => v.quality === 'Enhanced') && (
-              <Text variant="caption" tone="secondary" style={styles.hint}>
-                Daha doğal bir ses için iPhone’da Ayarlar › Erişilebilirlik › Seslendirilen İçerik › Sesler › Türkçe bölümünden
-                “Gelişmiş” sesi indir. Okuraf onu kendiliğinden kullanır.
-              </Text>
-            )}
-            {voices?.length === 0 && (
-              <Text variant="caption" tone="secondary">
-                Cihazda Türkçe ses bulunamadı. iOS: Ayarlar › Erişilebilirlik › Seslendirilen İçerik › Sesler.
-              </Text>
-            )}
-          </ScrollView>
-        </Sheet>
-      )}
+      <View style={styles.header}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Okuma hızı ${settings.speechRate}`} onPress={() => updateSetting('speechRate', nextRate)} style={styles.jump}>
+          <Text variant="heading" tone="accent">
+            {rateLabel(settings.speechRate)}
+          </Text>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel="Ses seç" onPress={onVoices} style={styles.voice}>
+          <Text variant="caption" tone="accent" numberOfLines={1}>
+            {neural ? `${voiceName(settings.neuralVoice)} · yapay zekâ sesi${neuralReady(settings) ? '' : ' (bağlı değil)'}` : 'Telefonun sesi'} · Değiştir
+          </Text>
+        </Pressable>
+        <IconButton icon="stop" label="Durdur" onPress={() => controller.stop()} />
+      </View>
     </View>
+  );
+}
+
+function Jump({ label, hint, onPress }: { label: string; hint: string; onPress: () => void }) {
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={hint} onPress={onPress} style={styles.jump}>
+      <Text variant="heading">{label}</Text>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
-  hint: { paddingVertical: spacing.md },
   center: { textAlign: 'center' },
-  bar: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: spacing.md, paddingVertical: spacing.sm, gap: 2 },
+  bar: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: spacing.md, paddingTop: spacing.sm, gap: 2 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  cover: { width: 28, height: 40, borderRadius: radius.sm },
   controls: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around' },
-  rate: { width: 52, height: 44, alignItems: 'center', justifyContent: 'center' },
-  voice: { flexDirection: 'row', minHeight: 48, alignItems: 'center', borderBottomWidth: StyleSheet.hairlineWidth },
+  jump: { minWidth: 52, height: 44, alignItems: 'center', justifyContent: 'center' },
+  voice: { flex: 1, height: 44, alignItems: 'center', justifyContent: 'center' },
 });

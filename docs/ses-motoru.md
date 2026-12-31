@@ -28,7 +28,27 @@ Kaynak: depolar, model kartları, lisans dosyaları ve PyPI paketleri (31 Aralı
 
 300 sayfalık kitap yaklaşık 540 bin karakter, yaklaşık 10–11 saat sestir. Geliştirici hızlarına göre EMA ile yaklaşık 2, Seslen ile 2–4 saat işlemci süresi demektir (varsayım: sayfa başına 1.800 karakter, saniyede 14 karakter). Sunucu fiyatı, hız kendi makinemizde ölçüldükten sonra hesaplanacak.
 
+## Seçim ve kendi ölçümümüz
+
+Seçilen sesler: **Ema** (EMA Lightning), **Ayşe** (Seslen), **Mert** (Pocket `male_2`), **Kerem** (Pocket `male_3`). Ekran kartsız 4 çekirdekli makinede ölçüldü.
+
+| Ses | 1 sn ses için süre | Bellek (motor) | 126 kelimede farklı duyulan |
+|---|---|---|---|
+| Ema | 0,10–0,17 sn | 1,1 GB | 0 |
+| Ayşe | 0,37–0,61 sn (bir ölçüm 2,08) | 1,3 GB | 0 |
+| Mert | 0,55–0,57 sn | 1,6 GB (Kerem ile ortak) | 2 |
+| Kerem | 0,56–0,66 sn | | 6 |
+
+Kelimeler Whisper small ile denetlendi; bitişik/ayrı yazım farkları sayılmadı. Farkların bir kısmı tanıyıcının hatası olabilir. Atlanan veya tekrarlanan kelime çıkmadı.
+
+## Yapı
+
+- `server/`: FastAPI. Uçlar: `/tts/generate`, `/tts/voices`, `/tts/health`, `/tts/jobs/{id}`, `/tts/jobs/{id}/audio`, `/tts/cancel/{id}`. Erişim kodları `TTS_ACCESS_CODES`, günlük harf sınırı `TTS_DAILY_CHARS`. Metin ve ses diske veya günlüğe yazılmaz. Deneme: `python server/test_server.py URL KOD`.
+- Uygulama: mevcut `SpeechController` iki sesi de sürer. `NeuralSpeaker` sıradaki üç cümleyi önceden hazırlar; sesler telefonda en çok 200 MB saklanır.
+- Kod uygulamanın içinde yoktur, kullanıcı girer. Mağaza sürümünde herkese ortak kod verilmemeli; Pro sahipliğine bağlı yetkilendirme gerekir.
+
 ## Kalan
 
-1. Aynı Türkçe metni bütün adaylarda üretmek; hız, bellek, tekrar ve kesilme ölçümü.
-2. Dinleyerek seçim. Seçimden önce uygulamaya bağlantı yapılmayacak.
+1. Sunucuyu yayınlamak. `server/Dockerfile` hazır, imaj henüz derlenmedi.
+2. Gerçek telefonda deneme.
+3. Ekran kilitliyken okuma: arka plan ses izni ve yeni derleme ister.

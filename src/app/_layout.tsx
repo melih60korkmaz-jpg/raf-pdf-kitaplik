@@ -150,6 +150,7 @@ function Navigation() {
         <Stack.Screen name="quotes" options={{ title: 'Alıntılarım' }} />
         <Stack.Screen name="words" options={{ title: 'Kelime defterim' }} />
         <Stack.Screen name="folder/[folderId]" options={{ title: '' }} />
+        <Stack.Screen name="voices" options={{ title: 'Okuma sesi' }} />
         <Stack.Screen name="settings/index" options={{ title: 'Ayarlar' }} />
         <Stack.Screen name="pro" options={{ presentation: 'modal', title: 'Okuraf Pro' }} />
         <Stack.Screen name="import" options={{ presentation: 'modal', title: 'PDF ekle' }} />

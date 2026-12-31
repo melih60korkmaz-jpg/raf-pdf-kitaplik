@@ -1,3 +1,6 @@
+import { createServer } from 'node:http';
+import { NeuralSpeaker } from '../src/features/audio/neuralSpeaker.ts';
+import { cleanServerUrl, synthesize, voiceKey } from '../src/services/voice/voiceServer.ts';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -367,6 +370,97 @@ test('sesli okuma denetimi: sırayla okur, duraklatır, boş sayfayı atlar', ()
   assert.equal(controller.state.status, 'idle');
   assert.deepEqual(spoken, ['Bir.', 'Bir.', 'İki.', 'Üç.']);
   assert.deepEqual(requested, [1, 2, 3]);
+});
+
+test('sesli okuma: Roma rakamı ve sıra sayısı cümleyi bölmez', () => {
+  assert.deepEqual(splitSentences('II. Mehmet geldi. 1. Dünya Savaşı bitti. XIX. yüzyıl.'), ['II. Mehmet geldi.', '1. Dünya Savaşı bitti.', 'XIX. yüzyıl.']);
+  assert.equal(toSpeech('II. Mehmet ve XIX. yüzyıl'), 'ikinci Mehmet ve on dokuzuncu yüzyıl');
+  assert.equal(toSpeech('V. Woolf, XVIII'), 'V. Woolf, XVIII');
+  assert.equal(toSpeech('XX. yüzyıl'), 'yirminci yüzyıl');
+});
+
+test('sesli okuma: paragraf, saniye ve seçilen yerden başlama', () => {
+  const S = (mark: string, paragraph: number) => ({ say: mark, mark, pause: 0, paragraph });
+  const page = [S('Bir insan geldi.', 0), S('Sonra gitti.', 0), S('x'.repeat(300), 1), S('Yeni gün başladı.', 2)];
+  const asked: number[] = [];
+  const c = new SpeechController({ speak: () => {}, stop: () => {} }, (p) => asked.push(p), () => 2, () => {});
+  c.start(1, 'gitti. ' + 'x'.repeat(9));
+  c.provide(1, page);
+  assert.equal(c.state.index, 1);
+  c.skip(1);
+  assert.equal(c.state.index, 2);
+  c.skip(-1);
+  assert.equal(c.state.index, 0);
+  c.seek(15);
+  assert.equal(c.state.index, 3);
+  c.seek(-15);
+  assert.equal(c.state.index, 2);
+  c.seek(-90);
+  assert.equal(c.state.index, 0);
+  c.seek(90);
+  assert.deepEqual([c.state.status, c.state.page, asked.join()], ['loading', 2, '1,2']);
+});
+
+test('yapay zekâ sesi: sıradakini hazırlar, gereksiz isteği iptal eder, hatada durur', async () => {
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const S = (say: string) => ({ say, mark: say, pause: 0 });
+  const loads: string[] = [];
+  const aborted: string[] = [];
+  const played: string[] = [];
+  let end = () => {};
+  const speaker = new NeuralSpeaker(
+    async (text, signal) => {
+      loads.push(text);
+      signal.addEventListener('abort', () => aborted.push(text));
+      if (text === 'bozuk') throw new Error('Sunucu yok');
+      if (text === 'yavaş') await new Promise(() => {});
+      return text;
+    },
+    { play: (uri, onEnd) => { played.push(uri); end = onEnd; }, stop: () => {} },
+  );
+  const asked: number[] = [];
+  const c = new SpeechController(speaker, (p) => asked.push(p), () => 2, () => {});
+  c.start(1);
+  c.provide(1, [S('a'), S('b')]);
+  assert.equal(c.state.buffering, true);
+  await tick();
+  assert.equal(c.state.buffering, false);
+  // Sayfa bitmeden sonraki sayfanın metni ve sesi hazırlanır.
+  assert.deepEqual([asked, [...new Set(loads)]], [[1, 2], ['a', 'b']]);
+  c.provide(2, [S('c'), S('yavaş'), S('bozuk')]);
+  await tick();
+  assert.deepEqual([...new Set(loads)], ['a', 'b', 'c', 'yavaş']);
+  end(); await tick(); end(); await tick();
+  assert.deepEqual([played, c.state.page, asked], [['a', 'b', 'c'], 2, [1, 2]]);
+  c.skip(1); c.start(2); c.provide(2, [S('bozuk')]);
+  await tick();
+  assert.deepEqual([c.state.status, c.state.notice], ['paused', 'Sunucu yok']);
+  assert.ok(aborted.includes('yavaş'));
+});
+
+test('ses sunucusu istemcisi: adres, bekleme, yeniden deneme ve yetki', async () => {
+  assert.equal(cleanServerUrl(' https://ses.ornek.com/ '), 'https://ses.ornek.com');
+  assert.equal(cleanServerUrl('http://ornek.com'), null);
+  assert.equal(cleanServerUrl('http://192.168.1.5:7860'), 'http://192.168.1.5:7860');
+  assert.notEqual(voiceKey('ema', 'Merhaba.'), voiceKey('ayse', 'Merhaba.'));
+  let busy = 1;
+  const seen: string[] = [];
+  const server = createServer((req, res) => {
+    seen.push(`${req.method} ${req.url}`);
+    const send = (status: number, body: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+    if (req.headers.authorization !== 'Bearer dogru') return send(401, {});
+    if (req.url === '/tts/generate') return busy-- > 0 ? send(429, {}) : send(200, { id: 'j', status: 'running' });
+    if (req.url === '/tts/jobs/j') return send(200, { id: 'j', status: 'done' });
+    res.end(Buffer.from([1, 2, 3]));
+  });
+  await new Promise<void>((r) => server.listen(0, r));
+  const url = `http://localhost:${(server.address() as { port: number }).port}`;
+  const never = new AbortController().signal;
+  assert.deepEqual([...(await synthesize({ url, code: 'dogru' }, 'a', 'ema', never, 1))], [1, 2, 3]);
+  assert.equal(seen.filter((s) => s.includes('generate')).length, 2);
+  await assert.rejects(synthesize({ url, code: 'yanlis' }, 'a', 'ema', never, 1), /Erişim kodu geçersiz/);
+  server.close();
+  await assert.rejects(synthesize({ url: 'http://localhost:1', code: 'x' }, 'a', 'ema', never, 1), /ulaşılamadı/);
 });
 
 test('okuma süresi: açık bırakılan kitap sayılmaz', () => {
