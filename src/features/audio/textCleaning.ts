@@ -21,7 +21,7 @@ const PARAGRAPH_PAUSE = 650;
 const PAGE_NUMBER = /^[\W_]*(sayfa\s*)?(\d{1,4}|[ivxlc]{1,7})([\W_]*(\/|of)?[\W_]*\d{1,4})?[\W_]*$/i;
 const HEADING_WORD = /^(\d+\.?\s*)?(bölüm|kısım|ünite|kitap|chapter|part)\b/i;
 const ABBREVIATIONS = new Set(['dr', 'prof', 'doç', 'yrd', 'av', 'sn', 'vb', 'vs', 'bkz', 'örn', 'yy', 'no', 'st', 'mr', 'mrs', 'hz', 'alb', 'gen', 'çev', 'ed', 'cad', 'sok', 'mah']);
-const LINE_END_HYPHEN = /\p{L}[-\u00ad\u2010\u2011¬]$/u;
+export const LINE_END_HYPHEN = /\p{L}[-\u00ad\u2010\u2011¬]$/u;
 const ENDS = /[.!?…:;]["”’»)\]]*$/;
 
 const edgeKey = (line: string) => trLower(line.replace(/\d+/g, '')).replace(/[^\p{L}]+/gu, ' ').trim();
@@ -54,22 +54,35 @@ export function removeFurniture({ page, lines }: PageText, others: PageText[]): 
   });
 }
 
+export interface Paragraph {
+  text: string;
+  /** Paragrafın ilk ve son satırı. */
+  first: TextLine;
+  last: TextLine;
+}
+
 /** Satırları paragraflara birleştirir; satır sonunda tireyle bölünen sözcükler tekrar tek parça olur. */
-export function toParagraphs(lines: TextLine[]): string[] {
-  const paragraphs: string[] = [];
-  for (const { text: raw, paragraph } of lines) {
-    const line = raw.trim();
+export function joinLines(lines: TextLine[]): Paragraph[] {
+  const paragraphs: Paragraph[] = [];
+  for (const source of lines) {
+    const line = source.text.trim();
     if (!line) continue;
-    const text = paragraphs[paragraphs.length - 1];
+    const current = paragraphs[paragraphs.length - 1];
+    const text = current?.text;
     const lower = /^["“‘(]?\p{Ll}/u.test(line);
     // Cümle bitmemiş ve küçük harfle sürüyorsa görünen boşluk paragraf değildir.
-    const joins = text !== undefined && (!paragraph || (lower && !ENDS.test(text)) || (lower && LINE_END_HYPHEN.test(text)));
-    if (!joins) paragraphs.push(line);
-    else if (lower && LINE_END_HYPHEN.test(text)) paragraphs[paragraphs.length - 1] = text.slice(0, -1) + line;
-    else paragraphs[paragraphs.length - 1] = `${text} ${line}`;
+    const joins = text !== undefined && (!source.paragraph || (lower && !ENDS.test(text)) || (lower && LINE_END_HYPHEN.test(text)));
+    if (!joins) {
+      paragraphs.push({ text: line, first: source, last: source });
+      continue;
+    }
+    current.text = lower && LINE_END_HYPHEN.test(text) ? text.slice(0, -1) + line : `${text} ${line}`;
+    current.last = source;
   }
-  return paragraphs.map((p) => p.replace(/\s+/g, ' '));
+  return paragraphs.map((p) => ({ ...p, text: p.text.replace(/\s+/g, ' ') }));
 }
+
+export const toParagraphs = (lines: TextLine[]): string[] => joinLines(lines).map((p) => p.text);
 
 export function splitSentences(text: string): string[] {
   const sentences: string[] = [];
@@ -149,7 +162,7 @@ export function toSpeech(sentence: string): string {
 }
 
 /** `head`, önceki sayfada yarım kalan `tail` paragrafının devamı mı? */
-const continues = (tail: string | undefined, head: string | undefined) =>
+export const continues = (tail: string | undefined, head: string | undefined): boolean =>
   !!tail && !!head && !/[.!?…]["”’»)\]]*$/.test(tail) && /^["“‘(]?\p{Ll}/u.test(head);
 
 /**

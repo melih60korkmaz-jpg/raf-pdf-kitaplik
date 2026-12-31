@@ -18,7 +18,7 @@ interface Props {
   /** Kitap ilerlemesi, 0–1. */
   progress: number;
   current: ChapterProgress | null;
-  onOpenPage: (page: number) => void;
+  onOpenPage: (page: number, title: string) => void;
 }
 
 interface Draft {
@@ -123,7 +123,7 @@ export function ChaptersPanel({ store, page, pageCount, progress, current, onOpe
         const selected = item.id === current?.id;
         return (
           <View style={[styles.row, { borderColor: colors.divider, paddingLeft: item.depth * spacing.lg }]}>
-            <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={() => onOpenPage(item.startPage)} style={styles.body}>
+            <Pressable accessibilityRole="button" accessibilityState={{ selected }} onPress={() => onOpenPage(item.startPage, item.title)} style={styles.body}>
               <View style={styles.line}>
                 <Text numberOfLines={2} tone={selected ? 'accent' : 'primary'} style={styles.flex}>
                   {item.title}

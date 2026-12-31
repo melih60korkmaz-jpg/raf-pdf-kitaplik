@@ -1,3 +1,4 @@
+import type { TextFont } from '../services/pdf/protocol.ts';
 import type { Timer } from '../features/timer/timer.ts';
 
 export type ReadingStatus = 'unread' | 'reading' | 'completed' | 'later';
@@ -172,6 +173,10 @@ export interface Settings {
   readingTheme: string;
   /** reflow: PDF'in metni ekrana göre yeniden dizilir. */
   pageLayout: 'original' | 'reflow';
+  textFont: TextFont;
+  textAlign: 'left' | 'justify';
+  /** em */
+  letterSpacing: number;
   textSize: number;
   lineHeight: number;
   paragraphGap: number;
@@ -183,6 +188,8 @@ export interface Settings {
   pageFit: 'width' | 'page';
   twoPages: boolean;
   paperEffect: boolean;
+  /** Telefon yatayken metin ekrana göre yeniden dizilir; kapalıysa PDF sayfası gösterilir. */
+  landscapeText: boolean;
   /** Yatay tutunca iki sayfa yan yana. */
   landscapeSpread: boolean;
   pageSound: boolean;

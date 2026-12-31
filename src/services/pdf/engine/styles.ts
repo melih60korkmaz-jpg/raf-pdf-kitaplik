@@ -54,17 +54,31 @@ body.dark .mark.pink { background: rgba(255, 128, 180, .32); }
 .textLayer ::selection { background: rgba(0, 110, 255, .3); color: transparent; }
 /* Metin görünümü */
 .reflow { position: absolute; inset: 0; background: var(--page); color: var(--ink); transition: background-color .26s ease-in-out, color .26s ease-in-out;
-  font: var(--text-size)/var(--text-line) ui-serif, 'New York', Georgia, serif; overflow-wrap: break-word;
+  font: var(--text-size)/var(--text-line) var(--text-font); letter-spacing: var(--text-spacing); text-align: var(--text-align);
+  overflow-wrap: break-word; -webkit-hyphens: manual; hyphens: manual;
   -webkit-text-size-adjust: none; text-size-adjust: none; }
 .reflow.scroll { overflow: auto; overscroll-behavior: contain; }
+/* Satırlar kenarda sertçe kesilmez, zemine karışır. */
+.reflow.scroll::before, .reflow.scroll::after { content: ''; position: fixed; left: 0; right: 0; height: 18px; z-index: 1; pointer-events: none; }
+.reflow.scroll::before { top: 0; background: linear-gradient(var(--page), transparent); }
+.reflow.scroll::after { bottom: 0; background: linear-gradient(transparent, var(--page)); }
 .reflow.scroll .text { width: var(--text-width); margin: 0 auto; padding: 24px 0 45vh; }
 .reflow.paged { overflow: hidden; }
 .reflow.paged .text { position: absolute; inset: 24px auto 24px 0; width: 100vw; padding: 0 calc((100vw - var(--text-width)) / 2);
   column-width: var(--text-width); column-gap: calc(100vw - var(--text-width)); column-fill: auto; }
-.reflow p, .reflow h2 { -webkit-user-select: text; user-select: text; margin-bottom: var(--text-gap); }
+/* Bölüm kutusu yer kaplamaz: sayfa sınırında bölünen paragraf iki parçası da satır içi olunca kesintisiz akar. */
+.reflow section { display: contents; }
+.reflow p, .reflow h2, .reflow h3 { -webkit-user-select: text; user-select: text; margin-bottom: var(--text-gap); }
 .reflow p { orphans: 2; widows: 2; }
 .reflow p.open { margin-bottom: 0; }
-.reflow h2 { font-size: 1.22em; line-height: 1.3; margin: .9em 0 .55em; break-after: avoid; break-inside: avoid; }
+.reflow p.joins, .reflow p.follows { display: inline; }
+.reflow p.follows:not(.joins)::after { content: ''; display: block; height: var(--text-gap); }
+.reflow h2, .reflow h3 { font-size: 1.32em; line-height: 1.3; margin: .9em 0 .55em; break-after: avoid; break-inside: avoid; text-align: left; }
+.reflow h3 { font-size: 1.1em; }
+.reflow.scroll .chapter { display: block; margin-top: 3em; }
+.reflow.scroll .chapter::before { content: '•  •  •'; display: block; white-space: pre; text-align: center; font-size: 14px; line-height: 1; opacity: .4; margin-bottom: 3.6em; }
+/* Tarama sayfası küçülmeden, kaydırılarak okunur. */
+.reflow.scroll figure.sheet { width: 100% !important; }
 .reflow ::selection { background: rgba(0, 110, 255, .3); }
 .reflow .mark { position: static; color: inherit; }
 .reflow figure { margin: .6em auto 1em; break-inside: avoid; position: relative; }

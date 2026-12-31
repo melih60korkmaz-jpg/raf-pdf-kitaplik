@@ -28,6 +28,11 @@ export function chapterProgress(chapters: Chapter[], pageCount: number, readPage
     });
 }
 
+/** Önceki ya da sonraki bölüm. Bölümün ortasındayken "önceki" o bölümün başıdır. */
+export function neighborChapter<T extends { startPage: number }>(chapters: T[], page: number, delta: 1 | -1): T | null {
+  return (delta === 1 ? chapters.find((c) => c.startPage > page) : chapters.findLast((c) => c.startPage < page)) ?? null;
+}
+
 /** Sayfanın içinde bulunduğu en alt düzey bölüm; ilk bölümden önceki sayfalarda null. */
 export function chapterAt<T extends { startPage: number; endPage: number }>(chapters: T[], page: number): T | null {
   return chapters.findLast((chapter) => chapter.startPage <= page && page <= chapter.endPage) ?? null;

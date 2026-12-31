@@ -61,3 +61,13 @@ Mağaza derlemesi `eas.json` içindeki `production` profilini kullanır (`com.me
 ## Okuraf Pro
 
 Ücretsiz sürümde 10 kitap eklenir (`src/features/pro/limits.ts`); var olan kitaplar kilitlenmez, geri yükleme sınırsızdır. Pro tek seferlik satın almadır (`okuraf_pro`), sahiplik mağazadan okunur ve çevrimdışı açılış için ayarlarda saklanır. Sunucu yoktur. `expo-iap` yerel modülü olmayan yerlerde (Expo Go, 13'ten eski derlemeler) satın alma yapılamadığı için hiçbir özellik kilitlenmez.
+
+## Yatay okuma
+
+Telefon yatırılınca kitabın metni ekranın enine göre yeniden dizilir (`src/features/pdf-reader/landscape.ts` ne zaman açılacağına karar verir). Ayrı bir sistem değildir: Metin görünümünün (`src/services/pdf/engine/reflow.ts`) kaydırmalı, satır uzunluğu sınırlı hâlidir; PDF görünümü değişmez.
+
+- **Konum:** iki görünüm `Place` ile eşleşir (sayfa + sayfadaki yükseklik; iki metin düzeni arasında harf sırası). Kullanıcı kaydırmadan geri çevirirse açıldığı yere sapmadan döner.
+- **Bellek:** ekranın çevresindeki sayfalar tutulur, en çok 60 PDF sayfası.
+- **OCR:** metin motora yalnızca `Host.lines(sayfa)` üzerinden girer; ileride OCR aynı işleve satır verebilir. Bugün OCR yoktur, metin katmanı olmayan kitapta PDF gösterilir.
+- **Sınırlar:** PDF paragraf bilgisi taşımaz. Cümle tam sayfa sonunda bitip paragraf sürüyorsa araya paragraf boşluğu girebilir; tablo ve formül düzeni bozulabilir. Georgia Android'de bulunmadığından sistem serifi kullanılır.
+- **Yatay oku düğmesi** `expo-screen-orientation` ister; modülün olmadığı eski derlemelerde görünmez, telefonu çevirmek yine çalışır.

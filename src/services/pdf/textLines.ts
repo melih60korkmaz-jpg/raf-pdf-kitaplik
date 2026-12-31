@@ -5,6 +5,7 @@ export interface TextPiece {
   y: number;
   width: number;
   height: number;
+  bold?: boolean;
 }
 
 export interface TextLine {
@@ -14,6 +15,8 @@ export interface TextLine {
   /** Taban çizgisinin yeri ve yazı yüksekliği (PDF birimi). */
   y?: number;
   size?: number;
+  /** Satırın tamamı kalın. */
+  bold?: boolean;
 }
 
 interface Line {
@@ -136,7 +139,7 @@ export function layoutLines(pieces: TextPiece[]): TextLine[] {
           Math.abs(line.height - above.height) > height * 0.25 ||
           above.right < right - (right - above.x) * 0.2;
       }
-      return { text: lineText(line), paragraph, y: line.y, size: line.height };
+      return { text: lineText(line), paragraph, y: line.y, size: line.height, ...(line.pieces.every((p) => p.bold) && { bold: true }) };
     });
   });
 }

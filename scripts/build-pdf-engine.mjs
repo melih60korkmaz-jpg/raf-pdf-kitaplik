@@ -8,11 +8,11 @@ const require = createRequire(import.meta.url);
 
 /**
  * PDF.js sayfaları ayıklayıp sıralayabiliyor ama döndüremiyor. Ayıklama isteğine `rotate` (sayfa sırası → derece)
- * alanı eklenir. Kütüphane güncellenip bu satırlar değişirse derleme sessizce bozulmaz, hata verir.
+ * alanı eklenir. Metin katmanı da yazının kalın olup olmadığını söylemez; ara başlıkları tanımak için `bold` eklenir. Kütüphane güncellenip bu satırlar değişirse derleme sessizce bozulmaz, hata verir.
  */
-function addRotation(source) {
+function patchWorker(source) {
   const patch = (from, to) => {
-    if (source.split(from).length !== 2) throw new Error(`PDF.js döndürme yaması uymuyor: ${from}`);
+    if (source.split(from).length !== 2) throw new Error(`PDF.js yaması uymuyor: ${from}`);
     source = source.replace(from, () => to);
   };
   patch(
@@ -20,6 +20,7 @@ function addRotation(source) {
     'this.oldPages[newPageIndex] = Object.assign(new PageData(page, documentData), { rafRotate: pageInfo.rotate?.[i] ?? 0 });',
   );
   patch('pageDict.set("Rotate", rotate);', 'pageDict.set("Rotate", (rotate + this.oldPages[pageIndex].rafRotate) % 360);');
+  patch('fontFamily: font.fallbackName,', 'fontFamily: font.fallbackName, bold: /bold|black|heavy/i.test(font.name),');
   return source;
 }
 
@@ -31,7 +32,7 @@ const workerPlugin = {
     onLoad({ filter: /.*/, namespace: 'raf' }, async () => {
       const path = require.resolve('pdfjs-dist/legacy/build/pdf.worker.mjs');
       const worker = await build({
-        stdin: { contents: addRotation(await readFile(path, 'utf8')), resolveDir: dirname(path), loader: 'js' },
+        stdin: { contents: patchWorker(await readFile(path, 'utf8')), resolveDir: dirname(path), loader: 'js' },
         bundle: true,
         minify: true,
         format: 'iife',
@@ -52,7 +53,7 @@ const result = await build({
   format: 'iife',
   platform: 'browser',
   target: 'safari16',
-  loader: { '.wasm': 'binary' },
+  loader: { '.wasm': 'binary', '.woff2': 'dataurl' },
   define: { 'import.meta.url': '"file:///engine.js"' },
   plugins: [workerPlugin],
   legalComments: 'inline',

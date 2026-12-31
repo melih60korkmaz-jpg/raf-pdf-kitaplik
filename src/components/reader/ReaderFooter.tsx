@@ -20,6 +20,8 @@ interface Props {
   onJump: () => void;
   onChapters: () => void;
   onView: () => void;
+  /** Verilirse yatay okumadır: sayfa düğmelerinin yerini bölüm düğmeleri alır. */
+  onChapter?: (delta: 1 | -1) => void;
 }
 
 /** Okuyucunun alt araç çubuğu: bölüm, sürüklenebilir ilerleme ve sayfa düğmeleri. */
@@ -32,13 +34,17 @@ export function ReaderFooter(props: Props) {
   );
   const list = <IconButton icon="list" label="Bölümler" onPress={props.onChapters} />;
   const view = <IconButton icon="text" label="Görünüm" onPress={props.onView} />;
-  const before = (
+  const before = props.onChapter ? (
+    <IconButton icon="play-skip-back-outline" label="Önceki bölüm" onPress={() => props.onChapter!(-1)} />
+  ) : (
     <>
       <IconButton icon="play-skip-back-outline" label="İlk sayfa" onPress={() => onGoTo(1)} />
       <IconButton icon="chevron-back" label="Önceki sayfa" onPress={props.onPrevious} />
     </>
   );
-  const after = (
+  const after = props.onChapter ? (
+    <IconButton icon="play-skip-forward-outline" label="Sonraki bölüm" onPress={() => props.onChapter!(1)} />
+  ) : (
     <>
       <IconButton icon="chevron-forward" label="Sonraki sayfa" onPress={props.onNext} />
       <IconButton icon="play-skip-forward-outline" label="Son sayfa" onPress={() => onGoTo(count)} />

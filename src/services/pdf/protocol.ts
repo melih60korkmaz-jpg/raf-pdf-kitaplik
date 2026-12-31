@@ -24,8 +24,16 @@ export interface EngineTheme extends ReadingColors {
   original: boolean;
 }
 
+export type TextFont = 'georgia' | 'serif' | 'sans' | 'lora' | 'literata';
+
 /** Metin görünümünün (yeniden akış) dizgisi. */
 export interface TextLayout {
+  font: TextFont;
+  align: 'left' | 'justify';
+  /** em */
+  letterSpacing: number;
+  /** Verilirse satır bu kadar em'i aşmaz; geniş ekranda göz satırı kaybetmesin. */
+  measure?: number;
   /** piksel */
   size: number;
   lineHeight: number;
@@ -52,6 +60,12 @@ export interface ReaderOptions {
   brightness: number;
   /** Doğal kâğıt görünümü. */
   paper: boolean;
+}
+
+/** Metin görünümünde ayraçla başlayan bölüm. */
+export interface EngineChapter {
+  page: number;
+  title: string;
 }
 
 export interface SearchMatch {
@@ -90,7 +104,7 @@ export type EngineMessage =
   | { type: 'cover'; pageCount: number; image: string; author: string }
   | { type: 'password'; wrong: boolean }
   | { type: 'outline'; items: OutlineItem[] }
-  | { type: 'opened'; pageCount: number }
+  | { type: 'opened'; pageCount: number; hasText: boolean }
   | { type: 'rendered'; page: number; hasText: boolean }
   | { type: 'position'; page: number; zoom: number }
   | { type: 'tap' }

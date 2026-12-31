@@ -25,3 +25,16 @@ export function findAll(text: string, query: string, limit = Infinity): [number,
   }
   return found;
 }
+
+/** Bölüm adının sayfadaki yeri; önce başlıklarda aranır, bulunamazsa -1. */
+export function headingIndex(parts: { text: string; heading: boolean }[], title: string): number {
+  const plain = (text: string) => trLower(text).replace(/[^\p{L}\d]+/gu, '');
+  const wanted = plain(title);
+  if (!wanted) return -1;
+  const same = (text: string) => {
+    const own = plain(text);
+    return own === wanted || (own.length > 3 && wanted.length > 3 && (own.startsWith(wanted) || own.endsWith(wanted) || wanted.endsWith(own)));
+  };
+  const heading = parts.findIndex((p) => p.heading && same(p.text));
+  return heading >= 0 ? heading : parts.findIndex((p) => plain(p.text) === wanted);
+}

@@ -1,13 +1,14 @@
 // Okuyucu: dikey kaydırma veya sayfa sayfa görünüm, yalnızca yakındaki sayfalar bellekte tutulur.
-import type { EngineHighlight, OutlineItem, ReaderOptions, SearchMatch } from '../protocol.ts';
+import type { EngineChapter, EngineHighlight, OutlineItem, ReaderOptions, SearchMatch } from '../protocol.ts';
 import { frameColor, isDarkTheme, mix, toRgb } from '../readingTheme.ts';
 import { neighborSpread, spreadPages, spreadStart } from '../spreads.ts';
 import { layoutLines, type TextLine, type TextPiece } from '../textLines.ts';
 import { findAll } from '../textMatch.ts';
 import { Curl } from './curl.ts';
 import { fail, openDocument, post } from './document.ts';
+import { FONT_FACES } from './fonts.ts';
 import { PageView, type Marks } from './pageView.ts';
-import { Reflow } from './reflow.ts';
+import { Reflow, type Place } from './reflow.ts';
 import { STYLES } from './styles.ts';
 
 const MAX_ZOOM = 4;
@@ -30,6 +31,7 @@ let holders: HTMLDivElement[] = [];
 let observer: IntersectionObserver | null = null;
 const near = new Set<number>();
 let reflow: Reflow | null = null;
+let chapters: EngineChapter[] = [];
 let queue = Promise.resolve();
 let searchRun = 0;
 let positionTimer: ReturnType<typeof setTimeout>;
@@ -453,7 +455,32 @@ function onResize() {
   if (after) stage.scrollTop = after.offsetTop + within * after.offsetHeight;
 }
 
-function build() {
+/** Özgün görünümde ekranın üstündeki yer; sayfa bütünüyle görünüyorsa sayfanın başıdır. */
+function originalPlace(): Place {
+  let page = current;
+  if (column) {
+    const top = stage.scrollTop + 24;
+    while (page > 1 && holders[page - 1].offsetTop > top) page--;
+  }
+  const box = (column ? holders[page - 1] : views.get(page)?.element)?.getBoundingClientRect();
+  return { page, at: box?.height ? clamp(-box.top / box.height, 0, 0.99) : 0 };
+}
+
+function showPlace({ page, at }: Place) {
+  if (!at || page !== current) return;
+  const height = pageWidth(page, options.mode === 'paged') * (aspects.get(page) ?? aspect);
+  const scroller = column ? stage : currentSlide();
+  scroller.scrollTop = (column ? holders[page - 1].offsetTop : 0) + at * height;
+}
+
+/** İki görünüm de aynı yeri gösterecek biçimde yeniden kurar. */
+function switchLayout() {
+  const place = reflow ? reflow.place() : originalPlace();
+  build(place ?? { page: current });
+  if (!reflow && place) showPlace(place);
+}
+
+function build(place: Place = { page: current }) {
   layoutWidth = window.innerWidth;
   layoutHeight = window.innerHeight;
   stopCurl();
@@ -471,6 +498,7 @@ function build() {
     trimAll();
     reflow = new Reflow({
       pdf, marks, lines: textLines,
+      chapters: () => chapters,
       options: () => options,
       onPage: (page) => {
         current = page;
@@ -481,7 +509,7 @@ function build() {
       onError: fail,
     });
     stage.replaceChildren(reflow.element);
-    void reflow.open(current);
+    void reflow.open(place);
     return;
   }
   if (options.mode === 'paged') buildPaged();
@@ -734,12 +762,24 @@ async function textLines(page: number): Promise<TextLine[]> {
     const [ax, ay] = viewport.convertToViewportPoint(e + a, f + b);
     // Çapraz filigran ve dikey kenar yazıları okunmaz.
     if (Math.abs(Math.atan2(ay - y, ax - x)) > 0.35) continue;
-    pieces.push({ text: item.str, x, y, width: item.width, height: Math.hypot(c, d) || item.height });
+    pieces.push({ text: item.str, x, y, width: item.width, height: Math.hypot(c, d) || item.height, bold: content.styles[item.fontName]?.bold });
   }
   const lines = layoutLines(pieces);
   if (lineCache.size > 16) lineCache.delete(lineCache.keys().next().value!);
   lineCache.set(page, lines);
   return lines;
+}
+
+/** Kitapta metin katmanı var mı; açılan yerin çevresine ve kitabın geneline birkaç sayfadan bakılır. */
+async function hasTextLayer(): Promise<boolean> {
+  const total = pdf.numPages;
+  const pages = [current, current + 1, current - 1, ...Array.from({ length: 7 }, (_, i) => Math.ceil(((i + 1) * total) / 8))];
+  for (const page of new Set(pages.filter((p) => p >= 1 && p <= total))) {
+    const content = await (await pdf.getPage(page)).getTextContent();
+    const letters = content.items.reduce((sum: number, item: any) => sum + ('str' in item ? item.str.trim().length : 0), 0);
+    if (letters >= 40) return true;
+  }
+  return false;
 }
 
 /** Kâğıt lifi için küçük, yinelenen bir gürültü karosu. */
@@ -765,7 +805,7 @@ export const readerCommands = {
     try {
       options = initial;
       const style = document.createElement('style');
-      style.textContent = STYLES;
+      style.textContent = `${FONT_FACES}\n${STYLES}`;
       document.head.appendChild(style);
       document.documentElement.style.setProperty('--grain', grainTile());
       stage.id = 'stage';
@@ -781,15 +821,17 @@ export const readerCommands = {
       stage.addEventListener('scroll', () => requestAnimationFrame(onScroll), { passive: true });
       bindGestures();
       window.addEventListener('resize', onResize);
+      const hasText = await hasTextLayer();
       build();
-      post({ type: 'opened', pageCount: pdf.numPages });
+      post({ type: 'opened', pageCount: pdf.numPages, hasText });
     } catch (error) {
       fail(error);
     }
   },
-  goTo(page: number) {
+  /** `title`: metin görünümünde sayfanın ortasında başlayan bölümün başlığına gider. */
+  goTo(page: number, title?: string) {
     const target = clamp(Math.round(page), 1, pdf.numPages);
-    if (reflow) return reflow.goTo(target);
+    if (reflow) return reflow.goTo(target, title);
     if (target === current) return;
     if (options.mode === 'paged') {
       flush?.();
@@ -829,7 +871,7 @@ export const readerCommands = {
     if (layout && pdf) {
       // Yeniden kurulumda saklı sayfalar eski renkleriyle takılmasın.
       if (recolored) views.forEach((item) => item.retheme(options.theme));
-      build();
+      switchLayout();
     } else if (pdf && reflow) {
       if (recolored) reflow.retheme(options.theme);
       if (typeset) reflow.relayout();
@@ -839,6 +881,10 @@ export const readerCommands = {
   setHighlights(highlights: EngineHighlight[]) {
     marks.highlights = highlights;
     redraw();
+  },
+  setChapters(list: EngineChapter[]) {
+    chapters = list;
+    reflow?.setChapters();
   },
   clearSelection: () => getSelection()?.removeAllRanges(),
   markSearch(query: string) {

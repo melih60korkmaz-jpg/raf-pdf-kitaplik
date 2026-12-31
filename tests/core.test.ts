@@ -9,7 +9,7 @@ import { deleteBook, listBooks, savePosition, setCover, updateBook } from '../sr
 import { createFolder, deleteFolder, listFolders, moveBooks, moveFolders } from '../src/database/repositories/folderRepository.ts';
 import { DEFAULT_SETTINGS, loadSettings, saveSetting } from '../src/database/repositories/settingsRepository.ts';
 import { addChapter, deleteChapter, importOutline, listChapters, listReadPages, markPagesRead, updateChapter } from '../src/database/repositories/chapterRepository.ts';
-import { chapterAt, chapterProgress } from '../src/features/chapters/chapters.ts';
+import { chapterAt, chapterProgress, neighborChapter } from '../src/features/chapters/chapters.ts';
 import { pageFraction, percent, scrubSpeed } from '../src/features/pdf-reader/scrub.ts';
 import { listActivities } from '../src/database/repositories/activityRepository.ts';
 import { groupByDay } from '../src/features/history/groupByDay.ts';
@@ -46,6 +46,8 @@ import { toPdf } from '../src/services/export/pdfWriter.ts';
 import { addOutput, replaceOutput } from '../src/services/pdf-tools/saveOutput.ts';
 import { changeOf, estimateBytes, movePages, pagesOf, parseRanges, rotatePages, splitAt, splitByChapters, splitEvery } from '../src/features/pdf-tools/pageList.ts';
 import { FREE_BOOKS, roomFor } from '../src/features/pro/limits.ts';
+import { landscapeReading, textLayout } from '../src/features/pdf-reader/landscape.ts';
+import { headingIndex } from '../src/services/pdf/textMatch.ts';
 import { layoutLines } from '../src/services/pdf/textLines.ts';
 import { findAll } from '../src/services/pdf/textMatch.ts';
 import { plausibleAuthor } from '../src/services/pdf/metadata.ts';
@@ -982,4 +984,28 @@ test('ücretsiz sınır var olan kitapları etkilemez, Pro sınırı kaldırır'
   assert.equal(roomFor(FREE_BOOKS, false), 0);
   assert.equal(roomFor(FREE_BOOKS + 25, false), 0);
   assert.equal(roomFor(500, true), Infinity);
+});
+
+test('yatay okuma: ne zaman açılır, yazı nasıl ölçeklenir', () => {
+  const sideways = { width: 844, height: 390 };
+  assert.equal(landscapeReading(sideways, true, null, true), true);
+  assert.equal(landscapeReading({ width: 390, height: 844 }, true, true, true), false);
+  assert.equal(landscapeReading({ width: 1180, height: 820 }, true, null, true), false);
+  assert.equal(landscapeReading(sideways, true, null, false), false);
+  assert.equal(landscapeReading(sideways, true, false, true), false);
+  assert.equal(landscapeReading(sideways, false, true, true), true);
+  assert.deepEqual([textLayout(DEFAULT_SETTINGS, sideways, true).size, textLayout(DEFAULT_SETTINGS, { width: 568, height: 320 }, true).size], [19, 17]);
+  assert.equal(textLayout(DEFAULT_SETTINGS, { width: 390, height: 844 }, false).measure, undefined);
+});
+
+test('bölüm düğmeleri ve başlığın sayfadaki yeri', () => {
+  const chapters = [{ startPage: 3 }, { startPage: 10 }, { startPage: 20 }];
+  assert.equal(neighborChapter(chapters, 12, -1)?.startPage, 10);
+  assert.equal(neighborChapter(chapters, 10, -1)?.startPage, 3);
+  assert.equal(neighborChapter(chapters, 12, 1)?.startPage, 20);
+  assert.equal(neighborChapter(chapters, 25, 1), null);
+  const parts = [{ text: 'Önceki bölümün sonu.', heading: false }, { text: '2. BÖLÜM: ISPARTA', heading: true }, { text: 'Metin', heading: false }];
+  assert.equal(headingIndex(parts, '2. Bölüm: Isparta'), 1);
+  assert.equal(headingIndex(parts, 'Isparta'), 1);
+  assert.equal(headingIndex(parts, 'Yok böyle'), -1);
 });

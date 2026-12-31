@@ -9,3 +9,8 @@ declare module 'raf:pdf-worker' {
 declare module 'pdfjs-dist/legacy/build/pdf.mjs' {
   export * from 'pdfjs-dist';
 }
+
+declare module '*.woff2' {
+  const url: string;
+  export default url;
+}
