@@ -1,4 +1,5 @@
 import { findByHash, insertBook, listBooks } from '../../database/repositories/bookRepository.ts';
+import { listChapters, listReadPages, markPagesRead } from '../../database/repositories/chapterRepository.ts';
 import { listFolders } from '../../database/repositories/folderRepository.ts';
 import { listBookmarks, listHighlights, listNotes } from '../../database/repositories/marksRepository.ts';
 import { listSessions } from '../../database/repositories/sessionRepository.ts';
@@ -13,7 +14,7 @@ export async function collectManifest(db: SqlDb, sizeOf: (path: string) => numbe
   const sessions = await listSessions(db);
   const manifest: Manifest = {
     version: 1, createdAt: Date.now(), folders, books: [], bookmarks: [], notes: [], highlights: [], sessions, files: [],
-    themes: await listThemes(db),
+    themes: await listThemes(db), chapters: [], readPages: {},
   };
   for (const book of books) {
     const size = sizeOf(book.filePath);
@@ -25,6 +26,8 @@ export async function collectManifest(db: SqlDb, sizeOf: (path: string) => numbe
     manifest.bookmarks.push(...(await listBookmarks(db, book.id)));
     manifest.notes.push(...(await listNotes(db, book.id)));
     manifest.highlights.push(...(await listHighlights(db, book.id)));
+    manifest.chapters!.push(...(await listChapters(db, book.id)));
+    manifest.readPages![book.id] = await listReadPages(db, book.id);
   }
   return manifest;
 }
@@ -79,6 +82,12 @@ export async function restoreRecords(db: SqlDb, manifest: Manifest): Promise<{ a
       h.id, h.bookId, h.pageNumber, h.selectedText, h.color, h.position, h.createdAt,
     ]);
   }
+  for (const c of (manifest.chapters ?? []).filter((x) => restored.has(x.bookId))) {
+    await run('INSERT OR IGNORE INTO chapters (id, book_id, title, start_page, depth, sort_order, created_at) VALUES (?,?,?,?,?,?,?)', [
+      c.id, c.bookId, c.title, c.startPage, c.depth, c.sortOrder, c.createdAt,
+    ]);
+  }
+  for (const id of restored) await markPagesRead(db, id, manifest.readPages?.[id] ?? [], manifest.createdAt);
   for (const s of manifest.sessions.filter((x) => restored.has(x.bookId))) {
     await run('INSERT OR IGNORE INTO reading_sessions VALUES (?,?,?,?,?,?)', [
       s.id, s.bookId, s.startedAt, s.endedAt, s.duration, s.pagesRead,

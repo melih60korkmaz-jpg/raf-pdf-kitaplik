@@ -1,10 +1,10 @@
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, AppState, FlatList, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ActivityIndicator, Alert, AppState, BackHandler, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Button } from '../../components/common/Button';
 import { EmptyState } from '../../components/common/EmptyState';
@@ -13,14 +13,17 @@ import { Sheet } from '../../components/common/Sheet';
 import { Text } from '../../components/common/Text';
 import { TextDialog } from '../../components/common/TextDialog';
 import { AudioBar } from '../../components/reader/AudioBar';
+import { ChaptersPanel } from '../../components/reader/ChaptersPanel';
 import { HIGHLIGHT_COLORS, MarksList } from '../../components/reader/MarksList';
-import { ProgressSlider } from '../../components/reader/ProgressSlider';
+import { ReaderFooter } from '../../components/reader/ReaderFooter';
 import { ReadingThemePanel } from '../../components/reader/ReadingThemePanel';
 import { ReaderSettingsScroll } from '../../components/reader/ReaderSettingsSheet';
 import { SearchPanel, type SearchState } from '../../components/reader/SearchPanel';
 import { pageSentences } from '../../features/audio/textCleaning';
 import { useReaderSpeech } from '../../features/audio/useReaderSpeech';
 import { useMarks } from '../../features/bookmarks/useMarks';
+import { chapterAt } from '../../features/chapters/chapters';
+import { useChapters } from '../../features/chapters/useChapters';
 import { useLibrary } from '../../features/library/LibraryProvider';
 import { EngineView, type EngineHandle } from '../../features/pdf-reader/EngineView';
 import { usePageFeedback } from '../../features/pdf-reader/usePageFeedback';
@@ -28,7 +31,8 @@ import { useReadingSession } from '../../features/pdf-reader/useReadingSession';
 import { useSettings } from '../../features/settings/SettingsProvider';
 import { PAGE_DWELL } from '../../features/statistics/sessionTracker';
 import { frameColor, ORIGINAL_THEME, READING_THEMES, resolveTheme } from '../../services/pdf/readingTheme';
-import type { EngineMessage, OutlineItem, ReaderOptions } from '../../services/pdf/protocol';
+import { spreadPages, spreadStart } from '../../services/pdf/spreads';
+import type { EngineMessage, ReaderOptions } from '../../services/pdf/protocol';
 import { bookFileExists } from '../../services/storage/bookFiles';
 import { useTheme } from '../../theme/ThemeProvider';
 import { radius, spacing } from '../../theme/tokens';
@@ -65,12 +69,17 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [chrome, setChrome] = useState(true);
+  // Odaklanma: sayfa tam ekranı kaplar, araç çubukları yalnızca dokununca üstüne gelir ve sayfayı oynatmaz.
+  const [focus, setFocus] = useState(false);
+  // Uzağa atlanınca kalınan yere tek dokunuşla dönülür.
+  const [jump, setJump] = useState<{ from: number; to: number } | null>(null);
+  const [barHeight, setBarHeight] = useState(0);
+  const insets = useSafeAreaInsets();
   const [panel, setPanel] = useState<Panel>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [search, setSearch] = useState<SearchState | null>(null);
   const [searching, setSearching] = useState(false);
   const [audio, setAudio] = useState(false);
-  const [outline, setOutline] = useState<OutlineItem[]>([]);
   // Parola saklanmaz; her açılışta sorulur.
   const [password, setPassword] = useState<{ wrong: boolean } | null>(null);
   const passwordSent = useRef(false);
@@ -81,7 +90,7 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
 
   const feedback = usePageFeedback();
   const dims = useWindowDimensions();
-  const twoUp = settings.pageMode === 'paged' && (settings.twoPages || (settings.landscapeSpread && dims.width > dims.height));
+  const twoUp = settings.pageLayout === 'original' && settings.pageMode === 'paged' && (settings.twoPages || (settings.landscapeSpread && dims.width > dims.height));
   const theme = resolveTheme([...READING_THEMES, ...themes], book.readingTheme, settings.readingTheme);
   const options: ReaderOptions = {
     page: startPage,
@@ -129,6 +138,32 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
     call('setHighlights', marks.highlights.map((h) => ({ id: h.id, page: h.pageNumber, color: h.color, text: h.selectedText, rects: JSON.parse(h.position) })));
   }, [opened, marks.highlights]);
 
+  const chapters = useChapters(book.id, pageCount);
+  // Çift sayfada ikisi de görünür; ilerleme sonuncusuna göre hesaplanır.
+  const visible = spreadPages(spreadStart(page, twoUp), twoUp, pageCount);
+  const lastVisible = visible[visible.length - 1] ?? page;
+  const progress = pageCount ? lastVisible / pageCount : 0;
+
+  // Üzerinde birkaç saniye kalınan sayfa okunmuş sayılır.
+  useEffect(() => {
+    if (!opened) return;
+    const timer = setTimeout(() => chapters.markRead(visible), PAGE_DWELL);
+    return () => clearTimeout(timer);
+  }, [opened, page, twoUp]);
+
+  const leaveFocus = () => {
+    setFocus(false);
+    setChrome(true);
+  };
+  useEffect(() => {
+    if (!focus) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      leaveFocus();
+      return true;
+    });
+    return () => subscription.remove();
+  }, [focus]);
+
   useEffect(() => {
     if (!settings.keepAwake) return;
     activateKeepAwakeAsync('reader').catch(() => {});
@@ -147,7 +182,8 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
     if (position) save.current(book.id, position.page, position.progress, position.zoom).catch(() => {});
   }, [book.id]);
   const remember = (next: number, zoom: number, count = pageCount) => {
-    pending.current = { page: next, progress: count ? next / count : 0, zoom };
+    const last = spreadPages(spreadStart(next, twoUp), twoUp, count).at(-1) ?? next;
+    pending.current = { page: next, progress: count ? last / count : 0, zoom };
     clearTimeout(timer.current);
     timer.current = setTimeout(flush, 1500);
   };
@@ -161,22 +197,21 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
 
   // Son sayfada biraz kalınca kitap tamamlanmış sayılır.
   useEffect(() => {
-    // Açık kitapta son açılımın sol sayfası da son sayfa sayılır.
-    const atEnd = page >= pageCount - (twoUp && pageCount % 2 === 1 ? 1 : 0);
-    if (!opened || pageCount < 2 || !atEnd || book.readingStatus === 'completed') return;
+    // Sona yalnızca göz atmak için atlandıysa kitap bitmiş sayılmaz.
+    if (!opened || pageCount < 2 || lastVisible < pageCount || jump || book.readingStatus === 'completed') return;
     const done = setTimeout(() => {
       flush();
       update(book.id, { readingStatus: 'completed' }).catch(() => {});
     }, PAGE_DWELL);
     return () => clearTimeout(done);
-  }, [opened, page, pageCount, twoUp, book.readingStatus]);
+  }, [opened, lastVisible, pageCount, jump, book.readingStatus]);
 
   const onMessage = (message: EngineMessage) => {
     switch (message.type) {
       case 'opened':
         setPageCount(message.pageCount);
         setOpened(true);
-        call('outline');
+        if (!book.chaptersImported) call('outline');
         setPage(Math.min(startPage, message.pageCount));
         remember(Math.min(startPage, message.pageCount), book.zoom, message.pageCount);
         break;
@@ -186,11 +221,13 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
         setPassword({ wrong: message.wrong });
         break;
       case 'outline':
-        setOutline(message.items);
+        chapters.importOutline(message.items);
         break;
       case 'position':
         setPage(message.page);
         setSelection(null);
+        // Atlanan yerden okumaya devam edildiyse dönüş önerisi kalkar.
+        setJump((current) => (current && Math.abs(message.page - current.to) > 1 ? null : current));
         touch(message.page);
         remember(message.page, message.zoom);
         break;
@@ -239,6 +276,7 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
   const goTo = (target: number) => {
     const next = Math.min(Math.max(1, target), pageCount || 1);
     touch(next);
+    if (Math.abs(next - page) > 2) setJump({ from: jump?.from ?? page, to: next });
     call('goTo', next);
   };
 
@@ -273,8 +311,8 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
 
   const bookmark = marks.bookmarks.find((b) => b.pageNumber === page);
   const noText = textPages[page] === false;
-  // İçinde bulunulan bölüm: başlangıcı geçerli sayfadan sonra olmayan son başlık.
-  const chapter = outline.reduce((found, item, i) => (item.page <= page ? i : found), -1);
+  const chapter = chapterAt(chapters.chapters, page);
+  const barsShown = chrome && opened;
   const background = frameColor(theme);
 
   if (error) {
@@ -296,25 +334,38 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
 
   const bar = [styles.bar, { backgroundColor: colors.card, borderColor: colors.divider }];
   const menu: [keyof typeof Ionicons.glyphMap, string, () => void][] = [
-    ...(outline.length ? [['list-outline', 'İçindekiler', () => setPanel('contents')] as (typeof menu)[number]] : []),
+    ['list-outline', 'Bölümler', () => setPanel('contents')],
     ['bookmarks-outline', 'Yer imleri, notlar, vurgular', () => setPanel('marks')],
     ['create-outline', 'Bu sayfaya not ekle', () => { setPanel(null); setDialog('note'); }],
     ['volume-high-outline', 'Sesli oku', () => { setPanel(null); setAudio(true); speech.controller.start(page); }],
     ['color-palette-outline', 'Okuma modları', () => setPanel('themes')],
     ['settings-outline', 'Okuma ayarları', () => setPanel('settings')],
-    ['expand-outline', 'Tam ekran', () => { setPanel(null); setChrome(false); }],
+    focus
+      ? ['contract-outline', 'Odaklanma modundan çık', () => { setPanel(null); leaveFocus(); }]
+      : ['expand-outline', 'Odaklanma modu', () => { setPanel(null); setFocus(true); setChrome(false); }],
     ['information-circle-outline', 'Kitap bilgileri', () => { setPanel(null); router.push({ pathname: '/book/[bookId]', params: { bookId: book.id } }); }],
   ];
 
   return (
-    <SafeAreaView edges={chrome ? ['top', 'left', 'right', 'bottom'] : ['left', 'right']} style={[styles.fill, { backgroundColor: chrome ? colors.card : background }]}>
-      <StatusBar hidden={!chrome} style={isDark ? 'light' : 'dark'} />
+    <SafeAreaView edges={chrome && !focus ? ['top', 'left', 'right', 'bottom'] : ['left', 'right']} style={[styles.fill, { backgroundColor: chrome && !focus ? colors.card : background }]}>
+      <Stack.Screen options={{ autoHideHomeIndicator: focus && !chrome }} />
+      <StatusBar hidden={!chrome || focus} style={isDark ? 'light' : 'dark'} />
       {chrome && (
-        <View style={[bar, styles.top]}>
+        <View style={[bar, styles.top, focus && [styles.overTop, { paddingTop: insets.top }]]}>
           <IconButton icon="chevron-back" label="Geri dön" onPress={() => router.back()} />
           <Text variant="heading" numberOfLines={1} style={styles.title}>
             {book.title}
           </Text>
+          <IconButton
+            accent={focus}
+            icon={focus ? 'contract-outline' : 'expand-outline'}
+            label={focus ? 'Odaklanmadan çık' : 'Odaklan'}
+            onPress={() => {
+              if (focus) return leaveFocus();
+              setFocus(true);
+              setChrome(false);
+            }}
+          />
           <IconButton
             accent={!!bookmark}
             icon={bookmark ? 'bookmark' : 'bookmark-outline'}
@@ -344,7 +395,20 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
             </Text>
           </View>
         )}
-        {noText && chrome && (
+        {jump && barsShown && (
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => {
+              setJump(null);
+              touch(jump.from);
+              call('goTo', jump.from);
+            }}
+            style={[styles.back, { bottom: (dims.height < 500 ? spacing.sm : 40) + (focus ? barHeight : 0), backgroundColor: colors.card, borderColor: colors.divider }]}>
+            <Ionicons name="arrow-undo" size={14} color={colors.accent} />
+            <Text variant="caption">{jump.from}. sayfaya dön</Text>
+          </Pressable>
+        )}
+        {noText && chrome && !focus && !jump && (
           <View style={[styles.notice, { backgroundColor: colors.card }]}>
             <Text variant="small" tone="secondary">
               Bu sayfada metin katmanı yok (taranmış olabilir): seçim, arama ve sesli okuma çalışmaz.
@@ -353,6 +417,7 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
         )}
       </View>
 
+      <View onLayout={(e) => setBarHeight(e.nativeEvent.layout.height)} style={focus && [styles.overBottom, { backgroundColor: colors.card, paddingBottom: chrome ? insets.bottom : 0 }]}>
       {selection && (
         <View style={[bar, styles.selection]}>
           {(Object.keys(HIGHLIGHT_COLORS) as HighlightColor[]).map((color) => (
@@ -381,7 +446,7 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
         </View>
       )}
 
-      {audio && (
+      {audio && (chrome || !focus) && (
         <>
           <AudioBar state={speech.state} controller={speech.controller} page={page} />
           <Pressable
@@ -398,18 +463,24 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
         </>
       )}
 
-      {chrome && (
+      {barsShown && (
         <View style={[bar, styles.bottom]}>
-          <IconButton icon="arrow-back" label="Önceki sayfa" onPress={() => { touch(); call('previous'); }} />
-          <ProgressSlider page={pageCount ? page : 1} pageCount={pageCount || 2} onChange={goTo} />
-          <Pressable accessibilityRole="button" accessibilityLabel="Sayfaya git" onPress={() => setDialog('jump')} style={styles.pageLabel}>
-            <Text variant="caption">
-              {page} / {pageCount || '…'}
-            </Text>
-          </Pressable>
-          <IconButton icon="arrow-forward" label="Sonraki sayfa" onPress={() => { touch(); call('next'); }} />
+          <ReaderFooter
+            page={page}
+            pageCount={pageCount}
+            progress={progress}
+            chapters={chapters.chapters}
+            chapter={chapter}
+            onGoTo={goTo}
+            onPrevious={() => { touch(); call('previous'); }}
+            onNext={() => { touch(); call('next'); }}
+            onJump={() => setDialog('jump')}
+            onChapters={() => setPanel('contents')}
+            onView={() => setPanel('settings')}
+          />
         </View>
       )}
+      </View>
 
       {panel === 'menu' && (
         <Sheet title={book.title.slice(0, 40)} onClose={() => setPanel(null)}>
@@ -422,27 +493,17 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
         </Sheet>
       )}
       {panel === 'contents' && (
-        <Sheet title="İçindekiler" onClose={() => setPanel(null)}>
-          <FlatList
-            data={outline}
-            keyExtractor={(_, i) => String(i)}
-            renderItem={({ item, index }) => (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityState={{ selected: index === chapter }}
-                onPress={() => {
-                  setPanel(null);
-                  goTo(item.page);
-                }}
-                style={[styles.menuRow, { borderColor: colors.divider, paddingLeft: item.depth * spacing.lg }]}>
-                <Text style={styles.title} numberOfLines={2} tone={index === chapter ? 'accent' : 'primary'}>
-                  {item.title}
-                </Text>
-                <Text variant="caption" tone="secondary">
-                  {item.page}
-                </Text>
-              </Pressable>
-            )}
+        <Sheet title="Bölümler" onClose={() => setPanel(null)}>
+          <ChaptersPanel
+            store={chapters}
+            page={page}
+            pageCount={pageCount}
+            progress={progress}
+            current={chapter}
+            onOpenPage={(target) => {
+              setPanel(null);
+              goTo(target);
+            }}
           />
         </Sheet>
       )}
@@ -498,6 +559,7 @@ function Reader({ book, startPage }: { book: Book; startPage: number }) {
       {dialog === 'jump' && (
         <TextDialog
           title="Sayfaya git"
+          submitLabel="Git"
           label="Sayfa numarası"
           numeric
           maxLength={6}
@@ -540,9 +602,22 @@ const styles = StyleSheet.create({
   notice: { position: 'absolute', left: spacing.md, right: spacing.md, bottom: spacing.sm, padding: spacing.sm, borderRadius: radius.md },
   bar: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: spacing.xs, borderColor: 'transparent' },
   top: { borderBottomWidth: StyleSheet.hairlineWidth },
-  bottom: { borderTopWidth: StyleSheet.hairlineWidth, minHeight: 52 },
+  bottom: { display: 'flex', flexDirection: 'column', alignItems: 'stretch', borderTopWidth: StyleSheet.hairlineWidth },
+  back: {
+    position: 'absolute',
+    alignSelf: 'center',
+    minHeight: 40,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    zIndex: 3,
+  },
+  overTop: { position: 'absolute', top: 0, left: 0, right: 0, zIndex: 2 },
+  overBottom: { position: 'absolute', bottom: 0, left: 0, right: 0, zIndex: 2 },
   title: { flex: 1, marginHorizontal: spacing.xs },
-  pageLabel: { minHeight: 44, minWidth: 64, alignItems: 'center', justifyContent: 'center' },
   selection: { justifyContent: 'space-around', minHeight: 52, borderTopWidth: StyleSheet.hairlineWidth },
   color: { width: 32, height: 32, borderRadius: 16 },
   closeAudio: { alignItems: 'center', paddingBottom: spacing.sm },

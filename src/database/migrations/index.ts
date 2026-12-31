@@ -93,6 +93,34 @@ const MIGRATIONS: string[] = [
     FROM settings WHERE key = 'readerTheme';
   DELETE FROM settings WHERE key = 'readerTheme';
   `,
+  // 5: bölümler ve okunan sayfalar. Önceki okumalarda sayfa sayfa kayıt yoktu;
+  // kitap ilerlemesinin de varsaydığı gibi, kalınan sayfaya kadarı okunmuş kabul edilir.
+  `
+  CREATE TABLE chapters (
+    id TEXT PRIMARY KEY NOT NULL,
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    start_page INTEGER NOT NULL,
+    depth INTEGER NOT NULL DEFAULT 0,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL
+  );
+  CREATE INDEX idx_chapters_book ON chapters(book_id, start_page);
+  CREATE TABLE read_pages (
+    book_id TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+    page INTEGER NOT NULL,
+    read_at INTEGER NOT NULL,
+    PRIMARY KEY (book_id, page)
+  ) WITHOUT ROWID;
+  ALTER TABLE books ADD COLUMN chapters_imported INTEGER NOT NULL DEFAULT 0;
+  WITH RECURSIVE numbers(page) AS (
+    SELECT 1 UNION ALL SELECT page + 1 FROM numbers WHERE page < (SELECT MAX(last_read_page) FROM books)
+  )
+  INSERT INTO read_pages (book_id, page, read_at)
+    SELECT books.id, numbers.page, books.last_opened_at
+    FROM books JOIN numbers ON numbers.page <= books.last_read_page
+    WHERE books.last_opened_at IS NOT NULL;
+  `,
 ];
 
 export async function migrate(db: SqlDb): Promise<void> {

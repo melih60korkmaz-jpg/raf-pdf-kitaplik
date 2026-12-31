@@ -21,6 +21,7 @@ interface BookRow {
   is_favorite: number;
   zoom: number;
   reading_theme: string | null;
+  chapters_imported: number;
 }
 
 function toBook(row: BookRow): Book {
@@ -43,6 +44,7 @@ function toBook(row: BookRow): Book {
     isFavorite: row.is_favorite === 1,
     zoom: row.zoom,
     readingTheme: row.reading_theme,
+    chaptersImported: row.chapters_imported === 1,
   };
 }
 
@@ -59,14 +61,15 @@ export async function findByHash(db: SqlDb, hash: string): Promise<Book | null> 
 export async function insertBook(db: SqlDb, book: Book): Promise<void> {
   await db.runAsync(
     `INSERT INTO books (id, title, author, file_path, file_size, content_hash, page_count, cover_uri, added_at,
-       last_opened_at, last_read_page, progress, reading_status, completed_at, collection_id, is_favorite, zoom, reading_theme)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       last_opened_at, last_read_page, progress, reading_status, completed_at, collection_id, is_favorite, zoom, reading_theme, chapters_imported)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     [
       book.id, book.title, book.author, book.filePath, book.fileSize, book.contentHash, book.pageCount,
       book.coverUri, book.addedAt, book.lastOpenedAt, book.lastReadPage, book.progress, book.readingStatus,
       book.completedAt, book.collectionId, book.isFavorite ? 1 : 0, book.zoom,
       // Eski yedeklerde bu alan yoktur.
       book.readingTheme ?? null,
+      book.chaptersImported ? 1 : 0,
     ],
   );
 }

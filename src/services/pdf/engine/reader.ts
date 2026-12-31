@@ -36,15 +36,19 @@ let positionTimer: ReturnType<typeof setTimeout>;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
 
+/** Sayfa bütünüyle mi görünür; yatay açık kitapta her zaman. */
+const fitsWhole = (paged: boolean) =>
+  options.fit === 'page' || (paged && options.spread && window.innerWidth > window.innerHeight);
+
 function pageWidth(page: number, paged: boolean): number {
-  const ratio = aspects.get(page) ?? aspect;
   const spread = paged && options.spread ? 2 : 1;
+  // Çift sayfada iki yaprak aynı genişlikte durur; uzun olan belirler.
+  const pair = spread === 2 ? spreadPages(spreadStart(page, true), true, pdf.numPages) : [page];
+  const ratio = Math.max(...pair.map((p) => aspects.get(p) ?? aspect));
   // Kâğıt görünümünde sayfa kenarları görünsün diye yanlarda pay bırakılır.
   const margin = paged ? (options.paper ? 18 : 0) : 12;
   const available = (window.innerWidth - margin) / spread;
-  // Yatay açık kitapta iki sayfa da bütünüyle görünür.
-  const whole = options.fit === 'page' || (spread === 2 && window.innerWidth > window.innerHeight);
-  const fit = whole ? Math.min(available, (window.innerHeight - 16) / ratio) : available;
+  const fit = fitsWhole(paged) ? Math.min(available, (window.innerHeight - 16) / ratio) : available;
   return Math.floor(fit * options.zoom);
 }
 
@@ -83,8 +87,11 @@ function enqueue(page: number, paged: boolean, wanted: () => boolean) {
     if (!wanted()) return;
     try {
       const sheet = await pdf.getPage(page);
-      const size = sheet.getViewport({ scale: 1 });
-      aspects.set(page, size.height / size.width);
+      for (const p of paged && options.spread ? spreadPages(spreadStart(page, true), true, pdf.numPages) : [page]) {
+        if (aspects.has(p)) continue;
+        const size = (p === page ? sheet : await pdf.getPage(p)).getViewport({ scale: 1 });
+        aspects.set(p, size.height / size.width);
+      }
       const width = pageWidth(page, paged);
       sizeHolder(item.element.parentElement, page, width);
       // Bellekteki sayfa yeniden takıldıysa işaretler güncel konumla yeniden çizilir.
@@ -434,7 +441,7 @@ let layoutHeight = 0;
 /** Araç çubukları açılıp kapanınca yalnızca yükseklik değişir; sayfa boyutu aynıysa yeniden kurulmaz. */
 function onResize() {
   if (reflow) return reflow.relayout();
-  const heightMatters = options.fit === 'page' && window.innerHeight !== layoutHeight;
+  const heightMatters = fitsWhole(options.mode === 'paged') && window.innerHeight !== layoutHeight;
   if (window.innerWidth === layoutWidth && !heightMatters) return;
   // Sayfa içindeki konum oran olarak korunur.
   const holder = column ? holders[current - 1] : null;
@@ -503,20 +510,23 @@ function applyLook() {
 function setZoom(zoom: number, x = window.innerWidth / 2, y = window.innerHeight / 2) {
   if (reflow) return;
   const next = clamp(zoom, 1, MAX_ZOOM);
-  const factor = next / options.zoom;
-  if (Math.abs(factor - 1) < 0.01) return;
-  const scroller = () => (options.mode === 'paged' ? currentSlide() : stage);
-  const before = scroller();
-  const left = (before.scrollLeft + x) * factor - x;
-  const top = (before.scrollTop + y) * factor - y;
+  if (Math.abs(next / options.zoom - 1) < 0.01) return;
+  // Nokta sayfaya göre oran olarak tutulur; ekrandan küçük sayfa ortalandığı için kaydırma konumu yetmez.
+  const sheets = () => (options.mode === 'paged' ? [...currentSlide().querySelectorAll<HTMLElement>('.holder')] : holders);
+  const away = (box: DOMRect) => Math.max(box.left - x, x - box.right, 0) + Math.max(box.top - y, y - box.bottom, 0);
+  const boxes = sheets().map((sheet) => sheet.getBoundingClientRect());
+  const index = boxes.reduce((best, box, i) => (away(box) < away(boxes[best]) ? i : best), 0);
+  const within = { x: (x - boxes[index].left) / boxes[index].width, y: (y - boxes[index].top) / boxes[index].height };
   options.zoom = next;
   if (options.mode === 'paged') buildPaged();
   else {
     holders.forEach((holder, i) => sizeHolder(holder, i + 1, pageWidth(i + 1, false)));
     near.forEach(mount);
   }
-  scroller().scrollLeft = left;
-  scroller().scrollTop = top;
+  const box = sheets()[index].getBoundingClientRect();
+  const scroller = options.mode === 'paged' ? currentSlide() : stage;
+  scroller.scrollLeft += box.left + within.x * box.width - x;
+  scroller.scrollTop += box.top + within.y * box.height - y;
   reportPosition();
 }
 

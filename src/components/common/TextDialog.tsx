@@ -16,13 +16,14 @@ interface Props {
   /** Parola: gizli yazılır, boşluklar kırpılmaz. */
   secure?: boolean;
   maxLength?: number;
+  submitLabel?: string;
   validate?: (value: string) => string | null;
   onSubmit: (value: string) => void;
   onClose: () => void;
 }
 
 /** Alert.prompt yalnızca iOS'ta olduğu için kendi metin penceremiz. Açılacağı zaman render edilir. */
-export function TextDialog({ title, label, initialValue = '', multiline, numeric, secure, maxLength = 40, validate, onSubmit, onClose }: Props) {
+export function TextDialog({ title, label, initialValue = '', multiline, numeric, secure, maxLength = 40, submitLabel, validate, onSubmit, onClose }: Props) {
   const { colors } = useTheme();
   const [value, setValue] = useState(initialValue);
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +69,7 @@ export function TextDialog({ title, label, initialValue = '', multiline, numeric
               <Button label="Vazgeç" variant="secondary" onPress={onClose} />
             </View>
             <View style={styles.flex}>
-              <Button label={secure ? 'Aç' : 'Kaydet'} onPress={submit} />
+              <Button label={submitLabel ?? (secure ? 'Aç' : 'Kaydet')} onPress={submit} />
             </View>
           </View>
         </Card>

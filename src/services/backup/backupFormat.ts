@@ -3,7 +3,7 @@
  * Zip kitaplığı gerekmez; büyük PDF'ler parça parça kopyalanır.
  */
 import type { ReadingTheme } from '../pdf/readingTheme.ts';
-import type { Book, Bookmark, Collection, Highlight, Note, ReadingSession } from '../../types/models.ts';
+import type { Book, Bookmark, Chapter, Collection, Highlight, Note, ReadingSession } from '../../types/models.ts';
 
 export interface Manifest {
   version: 1;
@@ -16,6 +16,9 @@ export interface Manifest {
   sessions: ReadingSession[];
   /** Eski yedeklerde bulunmaz. */
   themes?: ReadingTheme[];
+  chapters?: Chapter[];
+  /** Kitap kimliği → okunan sayfalar. */
+  readPages?: Record<string, number[]>;
   files: { path: string; size: number }[];
 }
 

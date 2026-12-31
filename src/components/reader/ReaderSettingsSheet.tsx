@@ -35,17 +35,25 @@ const TYPESETTING: { key: 'textSize' | 'lineHeight' | 'paragraphGap' | 'textMarg
   { key: 'textWidth', label: 'Okuma genişliği', min: 60, max: 100, step: 10, show: (v) => `%${v}` },
 ];
 
+type Arrangement = 'single' | 'double' | 'scroll';
+const LAYOUTS: [Arrangement, string][] = [['single', 'Tek sayfa'], ['double', 'Çift sayfa'], ['scroll', 'Dikey kaydırma']];
+
 /** Okuma tercihleri; hem okuyucuda hem genel ayarlarda kullanılır. Okuyucuda `book` verilir. */
 export function ReaderPreferences({ book }: { book?: Book }) {
   const { settings, updateSetting } = useSettings();
   const { colors } = useTheme();
-  const toggle = (key: 'twoPages' | 'keepAwake' | 'paperEffect' | 'landscapeSpread' | 'pageSound' | 'pageHaptic' | 'soundInSilent', label: string) => (
+  const toggle = (key: 'keepAwake' | 'paperEffect' | 'landscapeSpread' | 'pageSound' | 'pageHaptic' | 'soundInSilent', label: string) => (
     <View style={styles.toggle}>
       <Text style={styles.flex}>{label}</Text>
       <Switch value={settings[key]} onValueChange={(value) => updateSetting(key, value)} trackColor={{ true: colors.accent }} accessibilityLabel={label} />
     </View>
   );
   const reflow = settings.pageLayout === 'reflow';
+  const arrangement: Arrangement = settings.pageMode === 'scroll' ? 'scroll' : settings.twoPages && !reflow ? 'double' : 'single';
+  const arrange = (next: Arrangement) => {
+    updateSetting('pageMode', next === 'scroll' ? 'scroll' : 'paged');
+    if (next !== 'scroll' && !reflow) updateSetting('twoPages', next === 'double');
+  };
   const brightness = (delta: number) =>
     updateSetting('brightness', Math.round(Math.min(1, Math.max(0.5, settings.brightness + delta)) * 10) / 10);
 
@@ -76,7 +84,14 @@ export function ReaderPreferences({ book }: { book?: Book }) {
           ? 'Yazı, PDF’in metninden yeniden dizilir. Tablo, formül ve çizimlerin düzeni bozulabilir; onlar için Özgün PDF’e dön. Metni olmayan taranmış sayfalar resim olarak görünür.'
           : 'Özgün görünümde PDF’in düzeni korunur. Yazıyı büyütüp satır aralığını ayarlamak için Metin görünümünü seç.'}
       </Text>
-      <Choice label="Okuma yönü" setting="pageMode" options={[['paged', 'Yatay, sayfa sayfa'], ['scroll', 'Dikey kaydırma']]} />
+      <View style={styles.group}>
+        <Text variant="heading">Sayfa düzeni</Text>
+        <View style={styles.row}>
+          {(reflow ? LAYOUTS.filter(([key]) => key !== 'double') : LAYOUTS).map(([key, name]) => (
+            <Chip key={key} label={name} selected={arrangement === key} onPress={() => arrange(key)} />
+          ))}
+        </View>
+      </View>
       {!reflow && (
         <>
           <Choice label="Sayfaya sığdırma" setting="pageFit" options={[['width', 'Genişliğe'], ['page', 'Tam sayfa']]} />
@@ -92,8 +107,7 @@ export function ReaderPreferences({ book }: { book?: Book }) {
               Kıvrılma özgün sayfada çalışır; Metin görünümünde sayfalar kayarak geçer.
             </Text>
           )}
-          {!reflow && toggle('landscapeSpread', 'Yatay tutunca açık kitap')}
-          {!reflow && toggle('twoPages', 'Dikeyde de çift sayfa')}
+          {arrangement === 'single' && !reflow && toggle('landscapeSpread', 'Yatay tutunca çift sayfa')}
           {toggle('pageSound', 'Sayfa çevirme sesi')}
           {settings.pageSound && toggle('soundInSilent', 'Telefon sessizdeyken de çalsın')}
           {toggle('pageHaptic', 'Çevirirken hafif titreşim')}
@@ -113,7 +127,7 @@ export function ReaderPreferences({ book }: { book?: Book }) {
       {toggle('keepAwake', 'Okurken ekran kilitlenmesin')}
       <Button variant="secondary" icon="sunny-outline" label="Sistem ayarlarını aç" onPress={() => Linking.openSettings()} />
       <Text variant="small" tone="secondary">
-        Kenara dokunmak sayfayı çevirir, ortaya dokunmak araç çubuklarını gizler ve tam ekran okuma açılır. Özgün görünümde
+        Kenara dokunmak sayfayı çevirir, ortaya dokunmak araç çubuklarını gizler. Odaklanma modunda sayfa tam ekrana yerleşir. Özgün görünümde
         iki parmakla veya çift dokunarak yakınlaştırabilirsin.
       </Text>
     </View>

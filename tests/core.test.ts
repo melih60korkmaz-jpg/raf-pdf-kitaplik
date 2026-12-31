@@ -7,6 +7,9 @@ import { migrate } from '../src/database/migrations/index.ts';
 import { deleteBook, listBooks, savePosition, setCover, updateBook } from '../src/database/repositories/bookRepository.ts';
 import { createFolder, deleteFolder, listFolders, moveBooks, moveFolders } from '../src/database/repositories/folderRepository.ts';
 import { DEFAULT_SETTINGS, loadSettings, saveSetting } from '../src/database/repositories/settingsRepository.ts';
+import { addChapter, deleteChapter, importOutline, listChapters, listReadPages, markPagesRead, updateChapter } from '../src/database/repositories/chapterRepository.ts';
+import { chapterAt, chapterProgress } from '../src/features/chapters/chapters.ts';
+import { pageFraction, percent, scrubSpeed } from '../src/features/pdf-reader/scrub.ts';
 import { deleteTheme, listThemes, saveTheme } from '../src/database/repositories/themeRepository.ts';
 import type { SqlDb } from '../src/database/types.ts';
 import { analyzePage, type Quad } from '../src/services/pdf/pageAnalysis.ts';
@@ -168,7 +171,7 @@ test('ayarlar kalıcı; bozuk değer varsayılana döner', async () => {
 test('kitaplık sorgusu ve özetler', () => {
   const base = {
     filePath: '', fileSize: 10, contentHash: '', pageCount: null, coverUri: null, lastReadPage: 1, progress: 0,
-    completedAt: null, collectionId: null, zoom: 1, readingTheme: null,
+    completedAt: null, collectionId: null, zoom: 1, readingTheme: null, chaptersImported: false,
   };
   const books = [
     { ...base, id: '1', title: 'Zeytin', author: 'Ömer', addedAt: 1, lastOpenedAt: 9, readingStatus: 'reading' as const, isFavorite: false },
@@ -479,7 +482,7 @@ test('eski okuma teması ayarı yeni temaya taşınır', async () => {
   const raw = new DatabaseSync(':memory:');
   const db = openDb(raw);
   await migrate(db);
-  raw.exec("DROP TABLE custom_themes; ALTER TABLE books DROP COLUMN reading_theme; DELETE FROM settings; INSERT INTO settings VALUES ('readerTheme', '\"sepia\"'); PRAGMA user_version = 3;");
+  raw.exec("DROP TABLE chapters; DROP TABLE read_pages; ALTER TABLE books DROP COLUMN chapters_imported; DROP TABLE custom_themes; ALTER TABLE books DROP COLUMN reading_theme; DELETE FROM settings; INSERT INTO settings VALUES ('readerTheme', '\"sepia\"'); PRAGMA user_version = 3;");
   await migrate(db);
   assert.equal((await loadSettings(db)).readingTheme, 'warm-paper');
 });
@@ -509,4 +512,83 @@ test('sayfa çözümleme: metin, koyu sayfa, tarama, taramada fotoğraf ve tam s
   const half: Quad[] = [[0.1, 0.1, 0.1, 0.4, 0.9, 0.1]];
   assert.equal(analyzePage(page((x, y) => (text(x, y) ? [0, 0, 0] : [255, 255, 255])), w, h, half).keep.length, 0);
   assert.equal(analyzePage(page((x, y) => (y > 43 && y < 172 && x > 30 && x < 270 ? noise(x, y) : [255, 255, 255])), w, h, half).keep.length, 1);
+});
+
+const chapter = (id: string, startPage: number, depth = 0) => ({ id, bookId: 'b', title: id, startPage, depth, sortOrder: 0, createdAt: 0 });
+
+test('bölüm aralığı ve ilerlemesi gerçek okunan sayfalardan hesaplanır', () => {
+  const read = new Set([1, 2, 5, 6, 7, 21, 40]);
+  const list = chapterProgress([chapter('bir', 5), chapter('bir-a', 5, 1), chapter('bir-b', 9, 1), chapter('iki', 21), chapter('fazla', 90)], 40, read);
+  assert.deepEqual(
+    list.map((c) => [c.id, c.startPage, c.endPage, c.pagesRead, c.pageTotal]),
+    [['bir', 5, 20, 3, 16], ['bir-a', 5, 8, 3, 4], ['bir-b', 9, 20, 0, 12], ['iki', 21, 40, 2, 20]],
+  );
+  assert.equal(list[1].progress, 0.75);
+  assert.equal(chapterAt(list, 3), null);
+  assert.equal(chapterAt(list, 6)?.id, 'bir-a');
+  assert.equal(chapterAt(list, 20)?.id, 'bir-b');
+  assert.equal(chapterAt(list, 40)?.id, 'iki');
+  // Aynı sayfada başlayan iki bölüm boş kalmaz.
+  assert.deepEqual(chapterProgress([chapter('x', 3), chapter('y', 3)], 5, new Set([3])).map((c) => [c.endPage, c.pagesRead]), [[3, 1], [5, 1]]);
+});
+
+test('bölümler: içindekiler bir kez aktarılır, düzenlenir, yedeklenir ve kitapla silinir', async () => {
+  const db = await freshDb();
+  const added = await importPdf(db, memoryFiles({ a: PDF }).files, { uri: 'a', name: 'a.pdf' });
+  assert.ok(added.status === 'added');
+  const id = added.book.id;
+  const outline = [{ title: "Giriş 'bir'", page: 1, depth: 0 }, { title: 'İkinci', page: 12, depth: 0 }, { title: 'Alt', page: 14, depth: 1 }];
+  await importOutline(db, id, outline);
+  await importOutline(db, id, outline);
+  let chapters = await listChapters(db, id);
+  assert.deepEqual(chapters.map((c) => [c.title, c.startPage, c.depth]), [["Giriş 'bir'", 1, 0], ['İkinci', 12, 0], ['Alt', 14, 1]]);
+  await deleteChapter(db, chapters[0].id);
+  await updateChapter(db, chapters[1].id, 'Yeni ad', 10);
+  await addChapter(db, id, 'Elle', 30, 0);
+  // Yeniden açılışta silinen bölüm geri gelmez.
+  await importOutline(db, id, outline);
+  chapters = await listChapters(db, id);
+  assert.deepEqual(chapters.map((c) => c.title), ['Yeni ad', 'Alt', 'Elle']);
+  await markPagesRead(db, id, [10, 11]);
+  await markPagesRead(db, id, [11, 12]);
+  assert.deepEqual(await listReadPages(db, id), [10, 11, 12]);
+
+  const manifest = await collectManifest(db, () => 4);
+  const other = await freshDb();
+  await restoreRecords(other, JSON.parse(JSON.stringify(manifest)));
+  assert.deepEqual(await listChapters(other, id), chapters);
+  assert.deepEqual(await listReadPages(other, id), [10, 11, 12]);
+  assert.equal((await listBooks(other))[0].chaptersImported, true);
+  // Bölüm bilgisi olmayan eski yedek de açılır.
+  const old = await freshDb();
+  delete manifest.chapters;
+  delete manifest.readPages;
+  delete (manifest.books[0] as Partial<Book>).chaptersImported;
+  assert.deepEqual(await restoreRecords(old, manifest), { added: 1, skipped: 0 });
+
+  await deleteBook(db, id);
+  assert.equal((await listChapters(db, id)).length + (await listReadPages(db, id)).length, 0);
+});
+
+test('önceki sürümden geçişte veriler korunur, kalınan sayfaya kadarı okunmuş sayılır', async () => {
+  const raw = new DatabaseSync(':memory:');
+  const db = openDb(raw);
+  await migrate(db);
+  const files = memoryFiles({ a: PDF, b: `${PDF}2` }).files;
+  const [a, b] = [await importPdf(db, files, { uri: 'a', name: 'a.pdf' }), await importPdf(db, files, { uri: 'b', name: 'b.pdf' })];
+  assert.ok(a.status === 'added' && b.status === 'added');
+  await savePosition(db, a.book.id, 7, 0.5, 1);
+  await addNote(db, a.book.id, 3, 'notum', null);
+  raw.exec('DROP TABLE chapters; DROP TABLE read_pages; ALTER TABLE books DROP COLUMN chapters_imported; PRAGMA user_version = 4;');
+  await migrate(db);
+  assert.deepEqual(await listReadPages(db, a.book.id), [1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(await listReadPages(db, b.book.id), []);
+  assert.equal((await listNotes(db, a.book.id))[0].content, 'notum');
+  assert.equal((await listBooks(db)).length, 2);
+});
+
+test('sayfa kaydırıcısı ve yüzde yazımı', () => {
+  assert.deepEqual([pageFraction(1, 450), pageFraction(450, 450), pageFraction(1, 1)], [0, 1, 1]);
+  assert.deepEqual([0, 80, 150, 400].map(scrubSpeed), [1, 0.5, 0.2, 0.08]);
+  assert.deepEqual([0, 0.001, 0.42, 0.999, 1].map(percent), ['%0', '%1', '%42', '%99', '%100']);
 });

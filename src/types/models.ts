@@ -24,6 +24,20 @@ export interface Book {
   zoom: number;
   /** Bu kitaba özel okuma teması; null ise genel tema. */
   readingTheme: string | null;
+  /** PDF'in içindekiler listesi bölümlere aktarıldı mı. */
+  chaptersImported: boolean;
+}
+
+/** Kitap bölümü; bitiş sayfası sıradaki bölümden hesaplanır. */
+export interface Chapter {
+  id: string;
+  bookId: string;
+  title: string;
+  startPage: number;
+  /** 0: ana bölüm, 1–2: alt bölüm. */
+  depth: number;
+  sortOrder: number;
+  createdAt: number;
 }
 
 export interface Bookmark {
