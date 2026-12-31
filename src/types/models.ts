@@ -194,6 +194,8 @@ export interface Settings {
   speechRate: number;
   speechVoice: string;
   onboardingDone: boolean;
+  /** Mağazadan son okunan Pro sahipliği. */
+  proUnlocked: boolean;
   /** Yarım kalan okuma zamanlayıcısı. */
   readingTimer: Timer | null;
   /** Belge klasörüne göreli yol. */

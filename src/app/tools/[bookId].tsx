@@ -14,12 +14,14 @@ import { Text } from '../../components/common/Text';
 import { TextDialog } from '../../components/common/TextDialog';
 import { CELL_LABEL, CELL_RATIO, PageCell } from '../../components/pdf-tools/PageCell';
 import { SaveSheet, type SaveTarget } from '../../components/pdf-tools/SaveSheet';
+import { ProCard } from '../../components/pro/ProCard';
 import { SplitSheet } from '../../components/pdf-tools/SplitSheet';
 import { listChapters } from '../../database/repositories/chapterRepository';
 import { useDatabase } from '../../features/library/DatabaseContext';
 import { useLibrary } from '../../features/library/LibraryProvider';
 import { EngineView } from '../../features/pdf-reader/EngineView';
 import { changeOf, estimateBytes, MAX_BYTES, movePages, pagesOf, parseRanges, rotatePages, type PageItem, type Part } from '../../features/pdf-tools/pageList';
+import { usePro } from '../../features/pro/ProProvider';
 import { ToolCancelled, usePdfTool } from '../../features/pdf-tools/usePdfTool';
 import { addOutput, replaceOutput } from '../../services/pdf-tools/saveOutput';
 import { availableDiskSpace, bookFileExists, bookFiles, fileUri } from '../../services/storage/bookFiles';
@@ -32,7 +34,15 @@ import { formatBytes } from '../../utils/format';
 export default function ToolsRoute() {
   const { bookId } = useLocalSearchParams<{ bookId: string }>();
   const book = useLibrary().books.find((item) => item.id === bookId);
+  const { pro } = usePro();
   if (!book) return <EmptyState icon="alert-circle-outline" title="Kitap bulunamadı" message="Bu kitap silinmiş olabilir." />;
+  if (!pro) {
+    return (
+      <View style={{ padding: spacing.xl }}>
+        <ProCard title="PDF araçları Pro'da" message="Sayfaları döndürebilir, çıkarabilir, sıralayabilir, başka PDF'lerle birleştirebilir ve kitabı bölebilirsin. Asıl dosyan sen istemedikçe değişmez." />
+      </View>
+    );
+  }
   // Dosya değişince ekran yeni dosyayla sıfırdan açılır.
   return <Tools key={book.filePath} book={book} />;
 }

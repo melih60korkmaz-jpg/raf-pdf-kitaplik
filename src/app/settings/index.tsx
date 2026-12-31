@@ -11,10 +11,12 @@ import { Text } from '../../components/common/Text';
 import { ReaderPreferences } from '../../components/reader/ReaderSettingsSheet';
 import { useDatabase } from '../../features/library/DatabaseContext';
 import { useLibrary } from '../../features/library/LibraryProvider';
+import { usePro } from '../../features/pro/ProProvider';
 import { useSettings } from '../../features/settings/SettingsProvider';
 import { summarize } from '../../features/statistics/summary';
 import { MAX_CONTENT_WIDTH, useResponsive } from '../../hooks/useResponsive';
 import { createBackup, openBackup, type OpenedBackup } from '../../services/backup/backup';
+import { storeAvailable } from '../../services/store/purchases';
 import { availableDiskSpace } from '../../services/storage/bookFiles';
 import { spacing } from '../../theme/tokens';
 import { formatBytes, formatDate } from '../../utils/format';
@@ -22,6 +24,7 @@ import { formatBytes, formatDate } from '../../utils/format';
 export default function SettingsScreen() {
   const { books, reload } = useLibrary();
   const db = useDatabase();
+  const { pro } = usePro();
   /** Süren yedek işinin ilerlemesi, 0–1. */
   const [progress, setProgress] = useState<number | null>(null);
   const busy = progress !== null;
@@ -85,6 +88,15 @@ export default function SettingsScreen() {
   return (
     <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={{ padding }}>
       <View style={styles.content}>
+        {storeAvailable && (
+          <Card style={styles.block}>
+            <Text variant="heading">Okuraf Pro</Text>
+            <Text variant="caption" tone="secondary">
+              {pro ? 'Pro açık. Teşekkürler!' : 'Sınırsız kitap, PDF araçları ve daha fazlası. Tek seferlik ödeme.'}
+            </Text>
+            <Button label={pro ? 'Ayrıntılar' : "Okuraf Pro'yu gör"} icon="sparkles-outline" variant={pro ? 'secondary' : 'primary'} onPress={() => router.push('/pro')} />
+          </Card>
+        )}
         <Card style={styles.block}>
           <Text variant="heading">Kitaplık görünümü</Text>
           <View style={styles.row}>
@@ -123,7 +135,7 @@ export default function SettingsScreen() {
           </Text>
           <Text variant="caption" tone="secondary">
             Fotoğraflarına yalnızca sen profil fotoğrafı seçtiğinde erişilir. Sesli okuma cihazın kendi ses motorunu
-            kullanır. Yedek dosyası yalnızca senin seçtiğin yere kaydedilir ve şifreli değildir. Kitabı veya
+            kullanır. Okuraf Pro ödemesini App Store alır; kart bilgin uygulamaya gelmez. Yedek dosyası yalnızca senin seçtiğin yere kaydedilir ve şifreli değildir. Kitabı veya
             uygulamayı silmek ilgili verileri de siler.
           </Text>
         </Card>

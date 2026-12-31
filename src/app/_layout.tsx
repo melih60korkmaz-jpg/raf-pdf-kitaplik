@@ -14,6 +14,7 @@ import { loadSettings } from '../database/repositories/settingsRepository';
 import { Onboarding } from '../components/common/Onboarding';
 import { CoverGenerator } from '../features/library/CoverGenerator';
 import { LibraryProvider } from '../features/library/LibraryProvider';
+import { ProProvider } from '../features/pro/ProProvider';
 import { SettingsProvider, useSettings } from '../features/settings/SettingsProvider';
 import { cleanUpTempFiles } from '../services/storage/bookFiles';
 import { ThemeProvider, useTheme } from '../theme/ThemeProvider';
@@ -98,12 +99,14 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <SettingsProvider db={boot.db} initial={boot.settings}>
-        <ThemeProvider>
-          <LibraryProvider db={boot.db} initial={boot.books} initialFolders={boot.folders} initialSessions={boot.sessions} initialThemes={boot.themes}>
-            <Navigation />
-            <CoverGenerator />
-          </LibraryProvider>
-        </ThemeProvider>
+        <ProProvider>
+          <ThemeProvider>
+            <LibraryProvider db={boot.db} initial={boot.books} initialFolders={boot.folders} initialSessions={boot.sessions} initialThemes={boot.themes}>
+              <Navigation />
+              <CoverGenerator />
+            </LibraryProvider>
+          </ThemeProvider>
+        </ProProvider>
       </SettingsProvider>
     </SafeAreaProvider>
   );
@@ -141,6 +144,7 @@ function Navigation() {
         <Stack.Screen name="words" options={{ title: 'Kelime defterim' }} />
         <Stack.Screen name="folder/[folderId]" options={{ title: '' }} />
         <Stack.Screen name="settings/index" options={{ title: 'Ayarlar' }} />
+        <Stack.Screen name="pro" options={{ presentation: 'modal', title: 'Okuraf Pro' }} />
         <Stack.Screen name="import" options={{ presentation: 'modal', title: 'PDF ekle' }} />
       </Stack>
     </NavigationThemeProvider>

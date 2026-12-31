@@ -11,8 +11,10 @@ import { Text } from '../../components/common/Text';
 import { BarChart } from '../../components/statistics/BarChart';
 import { ForecastText } from '../../components/statistics/ForecastText';
 import { ReadingCalendar } from '../../components/statistics/ReadingCalendar';
+import { ProCard } from '../../components/pro/ProCard';
 import { STATUS_LABELS, STATUS_ORDER } from '../../constants/labels';
 import { useLibrary } from '../../features/library/LibraryProvider';
+import { usePro } from '../../features/pro/ProProvider';
 import { useSettings } from '../../features/settings/SettingsProvider';
 import { finishForecast, formatDuration, lastDays, periods, readingSummary, secondsByDay } from '../../features/statistics/reading';
 import { summarize } from '../../features/statistics/summary';
@@ -32,6 +34,7 @@ export default function Statistics() {
   const { books, sessions } = useLibrary();
   const { settings } = useSettings();
   const { contentWidth, isTablet } = useResponsive();
+  const { pro } = usePro();
   const [range, setRange] = useState<Range>('week');
   const now = Date.now();
   const summary = summarize(books);
@@ -93,7 +96,7 @@ export default function Statistics() {
       <Card style={styles.list}>
         <Text variant="heading">Okuma süresi</Text>
         <View style={styles.row}>
-          {(Object.keys(RANGES) as Range[]).map((key) => (
+          {(Object.keys(RANGES) as Range[]).filter((key) => pro || key === 'week').map((key) => (
             <Chip key={key} label={RANGES[key].label} selected={range === key} onPress={() => setRange(key)} />
           ))}
         </View>
@@ -112,10 +115,14 @@ export default function Statistics() {
         </Text>
       </Card>
 
-      <Card style={styles.list}>
-        <Text variant="heading">Okuma takvimi</Text>
-        <ReadingCalendar days={secondsByDay(sessions)} goalSeconds={goalSeconds} />
-      </Card>
+      {pro ? (
+        <Card style={styles.list}>
+          <Text variant="heading">Okuma takvimi</Text>
+          <ReadingCalendar days={secondsByDay(sessions)} goalSeconds={goalSeconds} />
+        </Card>
+      ) : (
+        <ProCard title="Daha uzun döneme bak" message="30 günlük, haftalık ve aylık grafikler ile okuma takvimi Pro'da. Kayıtların şimdiden tutuluyor; geçtiğinde hepsi görünür." />
+      )}
 
       <Card style={styles.list}>
         <Text variant="heading">Bitiş tahmini</Text>

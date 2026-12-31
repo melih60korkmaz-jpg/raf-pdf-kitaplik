@@ -8,6 +8,9 @@ import { ActivityIndicator, ScrollView, StyleSheet, View } from 'react-native';
 import { Button } from '../components/common/Button';
 import { Card } from '../components/common/Card';
 import { Text } from '../components/common/Text';
+import { ProCard } from '../components/pro/ProCard';
+import { FREE_BOOKS, roomFor } from '../features/pro/limits';
+import { usePro } from '../features/pro/ProProvider';
 import { useLibrary } from '../features/library/LibraryProvider';
 import type { ImportResult } from '../services/file-import/importPdf';
 import { useTheme } from '../theme/ThemeProvider';
@@ -46,7 +49,10 @@ function discardCacheCopy(uri: string) {
 }
 
 export default function ImportScreen() {
-  const { importFile, folders } = useLibrary();
+  const { importFile, folders, books } = useLibrary();
+  const { pro } = usePro();
+  /** Ücretsiz sınır dolduğu için eklenmeyen dosya sayısı. */
+  const [left, setLeft] = useState(0);
   const { folderId } = useLocalSearchParams<{ folderId?: string }>();
   const folder = folders.find((item) => item.id === folderId) ?? null;
   const { colors } = useTheme();
@@ -71,10 +77,18 @@ export default function ImportScreen() {
       });
       if (selection.canceled) return;
       setResults([]);
+      setLeft(0);
+      let room = roomFor(books.length, pro);
       for (const [index, asset] of selection.assets.entries()) {
+        if (room === 0) {
+          selection.assets.slice(index).forEach((rest) => discardCacheCopy(rest.uri));
+          setLeft(selection.assets.length - index);
+          break;
+        }
         setProgress({ done: index, total: selection.assets.length, name: asset.name });
         const result = await importFile(asset, () => cancelled.current, folder?.id ?? null);
         discardCacheCopy(asset.uri);
+        if (result.status === 'added') room--;
         setResults((current) => [...current, result]);
       }
     } catch (error) {
@@ -107,8 +121,19 @@ export default function ImportScreen() {
           </Text>
           <Button variant="secondary" label="İptal et" onPress={() => (cancelled.current = true)} />
         </Card>
+      ) : roomFor(books.length, pro) === 0 ? (
+        <ProCard
+          title={left ? `${left} PDF eklenmedi` : 'Ücretsiz sınır doldu'}
+          message={`Ücretsiz sürümde ${FREE_BOOKS} kitap eklenebilir. Kitaplığındaki kitaplar açık kalır; yer açmak için birini silebilir veya sınırı kaldırabilirsin.`}
+        />
       ) : (
         <Button label={results.length ? 'Başka PDF seç' : 'PDF seç'} icon="folder-open-outline" onPress={pick} disabled={busy} />
+      )}
+
+      {!pro && !progress && roomFor(books.length, pro) > 0 && (
+        <Text variant="small" tone="secondary" style={styles.center}>
+          Ücretsiz sürümde {roomFor(books.length, pro)} kitap daha ekleyebilirsin.
+        </Text>
       )}
 
       {message && (

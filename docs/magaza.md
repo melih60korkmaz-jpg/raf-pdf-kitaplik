@@ -34,9 +34,20 @@ PDF ARAÇLARI
 GİZLİLİK
 Kitapların ve notların cihazında kalır. Hesap açılmaz, reklam gösterilmez, analiz aracı kullanılmaz.
 
+ÜCRETSİZ VE PRO
+Ücretsiz sürümde 10 kitap eklenir; okuma, notlar, sesli okuma, TXT dışa aktarma ve yedekleme açıktır. Okuraf Pro tek seferlik ödemedir, abonelik değildir: sınırsız kitap, PDF araçları, PDF/Markdown/JSON dışa aktarma ve ayrıntılı istatistikler.
+
 Taranmış ve metin katmanı olmayan PDF'lerde metin seçimi, arama ve sesli okuma çalışmaz. Okuraf kitap satmaz ve içermez; kendi PDF'lerini eklersin.
+
+## Uygulama içi satın alma
+
+- Tür: Tüketilmeyen (Non-Consumable)
+- Referans adı: Okuraf Pro
+- Ürün kimliği: `okuraf_pro` (`src/services/store/purchases.ts` ile aynı olmalı; sonradan değiştirilemez)
+- Fiyat: 199,99 TL
+- Görünen ad: Okuraf Pro
+- Açıklama: Sınırsız kitap ve PDF araçları
 
 ## Kalanlar
 
-- Satın alma eklenince açıklamaya ücretsiz ve ücretli özellikler yazılacak.
 - Gizlilik politikası ve destek için internet adresi, ekran görüntüleri.

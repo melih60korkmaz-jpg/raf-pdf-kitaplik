@@ -45,6 +45,7 @@ import { toJson, toMarkdown, toText } from '../src/services/export/formats.ts';
 import { toPdf } from '../src/services/export/pdfWriter.ts';
 import { addOutput, replaceOutput } from '../src/services/pdf-tools/saveOutput.ts';
 import { changeOf, estimateBytes, movePages, pagesOf, parseRanges, rotatePages, splitAt, splitByChapters, splitEvery } from '../src/features/pdf-tools/pageList.ts';
+import { FREE_BOOKS, roomFor } from '../src/features/pro/limits.ts';
 import { layoutLines } from '../src/services/pdf/textLines.ts';
 import { findAll } from '../src/services/pdf/textMatch.ts';
 import { plausibleAuthor } from '../src/services/pdf/metadata.ts';
@@ -973,4 +974,12 @@ test('dışa aktarma: TXT, Markdown, JSON ve PDF', async () => {
   const pdf = Buffer.from(toPdf(blocks, { regular: font('Regular'), bold: font('Bold') }, 'Kitap')).toString('latin1');
   assert.ok(pdf.startsWith('%PDF-1.7') && pdf.endsWith('%%EOF\n'));
   assert.equal(Number(pdf.match(/startxref\n(\d+)/)![1]), pdf.lastIndexOf('xref\n0'));
+});
+
+test('ücretsiz sınır var olan kitapları etkilemez, Pro sınırı kaldırır', () => {
+  assert.equal(roomFor(0, false), FREE_BOOKS);
+  assert.equal(roomFor(FREE_BOOKS - 1, false), 1);
+  assert.equal(roomFor(FREE_BOOKS, false), 0);
+  assert.equal(roomFor(FREE_BOOKS + 25, false), 0);
+  assert.equal(roomFor(500, true), Infinity);
 });

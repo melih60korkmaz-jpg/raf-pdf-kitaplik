@@ -5,6 +5,8 @@ import { Alert, ScrollView, StyleSheet, View } from 'react-native';
 import { Button } from '../components/common/Button';
 import { Card } from '../components/common/Card';
 import { Chip } from '../components/common/Chip';
+import { ProCard } from '../components/pro/ProCard';
+import { usePro } from '../features/pro/ProProvider';
 import { Text } from '../components/common/Text';
 import { useDatabase } from '../features/library/DatabaseContext';
 import { useLibrary } from '../features/library/LibraryProvider';
@@ -27,10 +29,11 @@ export default function ExportScreen() {
   const db = useDatabase();
   const { books } = useLibrary();
   const { padding } = useResponsive();
+  const { pro } = usePro();
   const book = books.find((b) => b.id === bookId);
   const [whole, setWhole] = useState(!book);
   const [kinds, setKinds] = useState<ReadonlySet<ExportKind>>(new Set(kind ? [kind] : EXPORT_KINDS.map((k) => k.key)));
-  const [format, setFormat] = useState<ShareType>('pdf');
+  const [format, setFormat] = useState<ShareType>(pro ? 'pdf' : 'txt');
   const [busy, setBusy] = useState(false);
 
   const toggle = (key: ExportKind) => {
@@ -80,7 +83,11 @@ export default function ExportScreen() {
           {FORMATS.find((f) => f.key === format)!.detail}
         </Text>
       </Card>
-      <Button label={busy ? 'Hazırlanıyor…' : 'Dosyayı oluştur ve paylaş'} icon="share-outline" disabled={busy || !kinds.size || !books.length} onPress={run} />
+      {pro || format === 'txt' ? (
+        <Button label={busy ? 'Hazırlanıyor…' : 'Dosyayı oluştur ve paylaş'} icon="share-outline" disabled={busy || !kinds.size || !books.length} onPress={run} />
+      ) : (
+        <ProCard title="Bu biçim Pro'da" message="PDF, Markdown ve JSON Pro ile açılır. Kayıtlarını TXT olarak ücretsiz alabilirsin." />
+      )}
       <Text variant="caption" tone="secondary">
         Kitap dosyaları bu çıktıya girmez. Kitaplarla birlikte tam yedek için Ayarlar › Yedekleme bölümünü kullan.
       </Text>
