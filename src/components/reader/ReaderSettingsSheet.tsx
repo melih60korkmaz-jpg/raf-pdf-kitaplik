@@ -1,6 +1,6 @@
 import { Linking, ScrollView, StyleSheet, Switch, useWindowDimensions, View } from 'react-native';
 
-import { isPhone } from '../../features/pdf-reader/landscape';
+import { isPhone, type LandscapeView } from '../../features/pdf-reader/landscape';
 import { useSettings } from '../../features/settings/SettingsProvider';
 import { useTheme } from '../../theme/ThemeProvider';
 import { spacing } from '../../theme/tokens';
@@ -55,8 +55,17 @@ function TextPreferences() {
           ))}
         </View>
       </View>
+      <Steppers items={TYPESETTING} />
+      <Choice label="Hizalama" setting="textAlign" options={[['left', 'Sola dayalı'], ['justify', 'İki yana yaslı']]} />
+    </>
+  );
+}
+
+function Steppers({ items }: { items: typeof TYPESETTING }) {
+  const { settings, updateSetting } = useSettings();
+  return (
       <View>
-        {TYPESETTING.map(({ key, label, min, max, step, show }) => {
+        {items.map(({ key, label, min, max, step, show }) => {
           const move = (delta: number) => updateSetting(key, Math.round(Math.min(max, Math.max(min, settings[key] + delta)) * 100) / 100);
           return (
             <View key={key} style={styles.toggle}>
@@ -68,34 +77,29 @@ function TextPreferences() {
           );
         })}
       </View>
-      <Choice label="Hizalama" setting="textAlign" options={[['left', 'Sola dayalı'], ['justify', 'İki yana yaslı']]} />
-    </>
   );
 }
 
-type Sideways = 'text' | 'double' | 'single';
+const SIDEWAYS: [Settings['landscapeView'], string, string][] = [
+  ['page', 'Kitabın sayfası', 'Sayfa olduğu gibi görünür; yan boşluklar kırpılır, yazı ekranı doldurur ve aşağı kaydırarak okunur.'],
+  ['text', 'Yeniden dizilmiş metin', 'Yazı tipini ve boyunu sen seçersin. Taranmış kitaplarda PDF’in gizli metni yanlış harfler içerebilir.'],
+  ['double', 'İki sayfa yan yana', 'Açık kitap gibi iki sayfa birden görünür.'],
+];
 
 /** Telefon yatırılınca ne gösterileceği. */
 function SidewaysChoice() {
   const { settings, updateSetting } = useSettings();
-  const value: Sideways = settings.landscapeText ? 'text' : settings.landscapeSpread ? 'double' : 'single';
-  const choose = (next: Sideways) => {
-    updateSetting('landscapeText', next === 'text');
-    if (next !== 'text') updateSetting('landscapeSpread', next === 'double');
-  };
   return (
     <View style={styles.group}>
       <Text variant="heading">Telefon yatayken</Text>
       <View style={styles.row}>
-        {([['text', 'Metin'], ['double', 'Çift sayfa'], ['single', 'Tek sayfa']] as const).map(([key, name]) => (
-          <Chip key={key} label={name} selected={value === key} onPress={() => choose(key)} />
+        {SIDEWAYS.map(([key, name]) => (
+          <Chip key={key} label={name} selected={settings.landscapeView === key} onPress={() => updateSetting('landscapeView', key)} />
         ))}
       </View>
-      {value === 'text' && (
-        <Text variant="small" tone="secondary">
-          Yazı ekranın enine göre yeniden dizilir ve aşağı kaydırılarak okunur. Metni olmayan taranmış kitaplarda PDF sayfası gösterilir.
-        </Text>
-      )}
+      <Text variant="small" tone="secondary">
+        {SIDEWAYS.find(([key]) => key === settings.landscapeView)?.[2]}
+      </Text>
     </View>
   );
 }
@@ -104,7 +108,7 @@ type Arrangement = 'single' | 'double' | 'scroll';
 const LAYOUTS: [Arrangement, string][] = [['single', 'Tek sayfa'], ['double', 'Çift sayfa'], ['scroll', 'Dikey kaydırma']];
 
 /** Okuma tercihleri; hem okuyucuda hem genel ayarlarda kullanılır. Okuyucuda `book` verilir; `landscape`: yatay okumadan açıldı. */
-export function ReaderPreferences({ book, landscape }: { book?: Book; landscape?: boolean }) {
+export function ReaderPreferences({ book, landscape }: { book?: Book; landscape?: LandscapeView | null }) {
   const { settings, updateSetting } = useSettings();
   const { colors } = useTheme();
   const phone = isPhone(useWindowDimensions());
@@ -142,7 +146,7 @@ export function ReaderPreferences({ book, landscape }: { book?: Book; landscape?
     return (
       <View style={styles.all}>
         {themes}
-        <TextPreferences />
+        {landscape === 'text' ? <TextPreferences /> : <Steppers items={TYPESETTING.filter(({ key }) => key === 'textWidth')} />}
         {light}
         {toggle('keepAwake', 'Okurken ekran kilitlenmesin')}
         <SidewaysChoice />
@@ -206,7 +210,7 @@ export function ReaderPreferences({ book, landscape }: { book?: Book; landscape?
   );
 }
 
-export function ReaderSettingsScroll({ book, landscape }: { book: Book; landscape: boolean }) {
+export function ReaderSettingsScroll({ book, landscape }: { book: Book; landscape: LandscapeView | null }) {
   return (
     <ScrollView keyboardShouldPersistTaps="handled">
       <ReaderPreferences book={book} landscape={landscape} />

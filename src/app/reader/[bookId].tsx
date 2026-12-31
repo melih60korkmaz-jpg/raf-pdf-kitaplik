@@ -31,7 +31,7 @@ import { chapterAt, neighborChapter } from '../../features/chapters/chapters';
 import { useChapters } from '../../features/chapters/useChapters';
 import { useLibrary } from '../../features/library/LibraryProvider';
 import { EngineView, type EngineHandle } from '../../features/pdf-reader/EngineView';
-import { isPhone, isSideways, landscapeReading, textLayout } from '../../features/pdf-reader/landscape';
+import { isPhone, isSideways, landscapeReading, textLayout, type LandscapeView } from '../../features/pdf-reader/landscape';
 import { usePageFeedback } from '../../features/pdf-reader/usePageFeedback';
 import { TimerPill } from '../../components/timer/TimerPill';
 import { TimerSheet, TimerSummarySheet } from '../../components/timer/TimerSheet';
@@ -109,11 +109,12 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
 
   const feedback = usePageFeedback();
   const dims = useWindowDimensions();
-  // Yatay okuma: telefon yatırılınca kitabın metni ekranın enine göre dizilir. `choice` elle yapılan seçimdir.
+  // Yatay okuma: telefon yatırılınca sayfa ekranın enine sığdırılır ya da metin yeniden dizilir. `choice` elle yapılan seçimdir.
   const [hasText, setHasText] = useState(true);
-  const [choice, setChoice] = useState<boolean | null>(null);
-  const wide = landscapeReading(dims, settings.landscapeText, choice, hasText);
-  const twoUp = !wide && settings.pageLayout === 'original' && settings.pageMode === 'paged' && (settings.twoPages || (settings.landscapeSpread && dims.width > dims.height));
+  const [choice, setChoice] = useState<LandscapeView | null>(null);
+  const landscape = landscapeReading(dims, settings.landscapeView, choice, hasText);
+  const wide = landscape !== null;
+  const twoUp = !wide && settings.pageLayout === 'original' && settings.pageMode === 'paged' && (settings.twoPages || (isPhone(dims) ? isSideways(dims) : settings.landscapeSpread && dims.width > dims.height));
   /** Okuma etkinliği; sayfa verilirse o an görünen sayfalarla birlikte. */
   const touch = (at?: number) => session.touch(at === undefined ? undefined : spreadPages(spreadStart(at, twoUp), twoUp, pageCount || at));
   const theme = resolveTheme([...READING_THEMES, ...themes], book.readingTheme, settings.readingTheme);
@@ -123,13 +124,14 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
     mode: wide ? 'scroll' : settings.pageMode,
     direction: settings.pageDirection,
     transition: settings.pageTransition,
-    fit: settings.pageFit,
+    fit: wide ? 'width' : settings.pageFit,
     spread: twoUp,
+    crop: landscape === 'page',
     theme: { background: theme.background, text: theme.text, original: theme.id === ORIGINAL_THEME },
-    layout: wide ? 'reflow' : settings.pageLayout,
-    text: textLayout(settings, dims, wide),
+    layout: landscape === 'text' ? 'reflow' : landscape === 'page' ? 'original' : settings.pageLayout,
+    text: textLayout(settings, dims, landscape === 'text'),
     brightness: settings.brightness,
-    paper: settings.paperEffect,
+    paper: settings.paperEffect && !wide,
   };
   const { page: _page, zoom: _zoom, ...view } = options;
   const optionsKey = JSON.stringify(view);
@@ -200,12 +202,25 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
     if (!focus) setChrome(!wide);
   }, [opened, wide]);
 
+  // Metin görünümü seçiliyken metni olmayan kitap yatırılırsa nedenini kısa süre açıklar.
+  const [explain, setExplain] = useState(false);
+  const textMissing = opened && wide && !hasText && settings.landscapeView === 'text';
+  useEffect(() => {
+    if (!textMissing) return;
+    setExplain(true);
+    const timer = setTimeout(() => setExplain(false), 6000);
+    return () => {
+      clearTimeout(timer);
+      setExplain(false);
+    };
+  }, [textMissing]);
+
   // "Yatay oku" ile yön kilitlendiyse okuyucudan çıkınca telefona bırakılır.
   const [rotated, setRotated] = useState(false);
   const rotate = (sideways: boolean) => {
     setPanel(null);
     setRotated(sideways);
-    if (sideways) setChoice(true);
+    if (sideways && settings.landscapeView === 'double') setChoice('page');
     (sideways ? rotateSideways() : rotateUpright()).catch(() => {
       setRotated(false);
       Alert.alert('Ekran döndürülemedi', 'Telefonun yön kilidini kapatıp telefonu yatay çevirebilirsin.');
@@ -456,9 +471,9 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
           </Text>
           {isSideways(dims) && hasText && (
             <IconButton
-              icon={wide ? 'document-outline' : 'document-text-outline'}
-              label={wide ? 'Özgün PDF sayfası' : 'Yatay metin görünümü'}
-              onPress={() => setChoice(!wide)}
+              icon={landscape === 'text' ? 'document-outline' : 'document-text-outline'}
+              label={landscape === 'text' ? 'Kitabın sayfası' : 'Metin görünümü'}
+              onPress={() => setChoice(landscape === 'text' ? 'page' : 'text')}
             />
           )}
           {!wide && <IconButton
@@ -517,7 +532,7 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
             <Text variant="caption">{jump.from}. sayfaya dön</Text>
           </Pressable>
         )}
-        {(hasText ? noText && !wide : true) && opened && chrome && !focus && !jump && (
+        {(explain || (!wide && noText && opened && chrome && !focus && !jump)) && (
           <View style={[styles.notice, { backgroundColor: colors.card }]}>
             <Text variant="small" tone="secondary">
               {hasText
@@ -674,7 +689,7 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
       )}
       {panel === 'settings' && (
         <Sheet title="Okuma ayarları" onClose={() => setPanel(null)}>
-          <ReaderSettingsScroll book={book} landscape={wide} />
+          <ReaderSettingsScroll book={book} landscape={landscape} />
         </Sheet>
       )}
       {panel === 'themes' && (

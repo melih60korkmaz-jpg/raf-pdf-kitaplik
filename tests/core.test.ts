@@ -988,12 +988,12 @@ test('ücretsiz sınır var olan kitapları etkilemez, Pro sınırı kaldırır'
 
 test('yatay okuma: ne zaman açılır, yazı nasıl ölçeklenir', () => {
   const sideways = { width: 844, height: 390 };
-  assert.equal(landscapeReading(sideways, true, null, true), true);
-  assert.equal(landscapeReading({ width: 390, height: 844 }, true, true, true), false);
-  assert.equal(landscapeReading({ width: 1180, height: 820 }, true, null, true), false);
-  assert.equal(landscapeReading(sideways, true, null, false), false);
-  assert.equal(landscapeReading(sideways, true, false, true), false);
-  assert.equal(landscapeReading(sideways, false, true, true), true);
+  assert.equal(landscapeReading(sideways, 'page', null, true), 'page');
+  assert.equal(landscapeReading({ width: 390, height: 844 }, 'page', 'text', true), null);
+  assert.equal(landscapeReading({ width: 1180, height: 820 }, 'page', null, true), null);
+  assert.equal(landscapeReading(sideways, 'text', null, false), 'page');
+  assert.equal(landscapeReading(sideways, 'page', 'text', true), 'text');
+  assert.equal(landscapeReading(sideways, 'double', null, true), null);
   assert.deepEqual([textLayout(DEFAULT_SETTINGS, sideways, true).size, textLayout(DEFAULT_SETTINGS, { width: 568, height: 320 }, true).size], [19, 17]);
   assert.equal(textLayout(DEFAULT_SETTINGS, { width: 390, height: 844 }, false).measure, undefined);
 });

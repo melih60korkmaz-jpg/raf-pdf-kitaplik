@@ -6,6 +6,10 @@ body { background: var(--frame); transition: background-color .26s ease-in-out; 
 #stage.paged { overflow: hidden; }
 .column { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 8px 0; width: max-content; min-width: 100%; }
 .holder { position: relative; background: var(--page); transition: background-color .26s ease-in-out; }
+/* Yatay okuma: sayfa ekrandan geniştir, yan boşlukları dışarıda kalır; sayfalar aralıksız sürer. */
+.column.crop { gap: 0; padding: 0; }
+.column.crop .holder { overflow: hidden; }
+.column.crop .page { width: var(--sheet-width); left: var(--shift); box-shadow: -50vw 0 0 var(--left-edge, transparent), 50vw 0 0 var(--right-edge, transparent); }
 .track { position: absolute; inset: 0; }
 .curl { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 5; }
 .spread { display: flex; width: max-content; min-width: 100%; min-height: 100%; align-items: center; justify-content: center; margin: auto; gap: 2px; }

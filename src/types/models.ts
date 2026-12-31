@@ -188,9 +188,9 @@ export interface Settings {
   pageFit: 'width' | 'page';
   twoPages: boolean;
   paperEffect: boolean;
-  /** Telefon yatayken metin ekrana göre yeniden dizilir; kapalıysa PDF sayfası gösterilir. */
-  landscapeText: boolean;
-  /** Yatay tutunca iki sayfa yan yana. */
+  /** Telefon yatayken: sayfanın kendisi ekrana sığdırılmış, yeniden dizilmiş metin veya iki sayfa. */
+  landscapeView: 'page' | 'text' | 'double';
+  /** Tablette yatay tutunca iki sayfa yan yana. */
   landscapeSpread: boolean;
   pageSound: boolean;
   pageHaptic: boolean;

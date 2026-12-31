@@ -53,6 +53,8 @@ export interface ReaderOptions {
   transition: 'curl' | 'slide' | 'none';
   fit: 'width' | 'page';
   spread: boolean;
+  /** Yatay okuma: sayfanın kenar boşlukları kırpılır, yazı sütunu ekranı doldurur; dikey kaydırmada geçerlidir. */
+  crop: boolean;
   theme: EngineTheme;
   /** reflow: PDF'in metni ekrana göre yeniden dizilir. */
   layout: 'original' | 'reflow';

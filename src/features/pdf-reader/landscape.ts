@@ -14,12 +14,18 @@ interface Size {
 export const isPhone = ({ width, height }: Size) => Math.min(width, height) < PHONE;
 export const isSideways = (screen: Size) => screen.width > screen.height && isPhone(screen);
 
+/** page: kitabın kendi sayfası, kenarları kırpılmış; text: metni ekrana göre yeniden dizilmiş. */
+export type LandscapeView = Exclude<Settings['landscapeView'], 'double'>;
+
 /**
- * Yatay okuma görünümü açık mı? `choice` okurken elle yapılan seçimdir ve ayarı geçersiz kılar.
- * Metni olmayan kitapta görünüm hiç açılmaz.
+ * Telefon yatayken hangi okuma görünümü açık; çift sayfa seçiliyse veya telefon dikse null.
+ * `choice` okurken elle yapılan seçimdir ve ayarı geçersiz kılar. Metni olmayan kitapta sayfa gösterilir.
  */
-export function landscapeReading(screen: Size, preferred: boolean, choice: boolean | null, hasText: boolean): boolean {
-  return isSideways(screen) && hasText && (choice ?? preferred);
+export function landscapeReading(screen: Size, preferred: Settings['landscapeView'], choice: LandscapeView | null, hasText: boolean): LandscapeView | null {
+  if (!isSideways(screen)) return null;
+  const view = choice ?? preferred;
+  if (view === 'double') return null;
+  return view === 'text' && !hasText ? 'page' : view;
 }
 
 type Typography = Pick<Settings, 'textFont' | 'textAlign' | 'letterSpacing' | 'textSize' | 'lineHeight' | 'paragraphGap' | 'textMargin' | 'textWidth'>;

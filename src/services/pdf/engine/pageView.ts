@@ -212,6 +212,10 @@ export class PageView {
       side.colors = edgeColors(canvas, i === 0) ?? [frameColor(theme), frameColor(theme)];
       element.style.background = `linear-gradient(to right, ${side.colors.join(', ')})`;
     });
+    // Yatay okumada yazı ortalanınca sayfanın bir yanında kalan ince boşluk da kâğıdın tonuyla dolar.
+    const top = edgeColors(canvas, true) ?? edgeColors(canvas, false) ?? [theme.background];
+    this.element.style.setProperty('--left-edge', top[0]);
+    this.element.style.setProperty('--right-edge', top[top.length - 1]);
   }
 
   /** Özgün tuvalin ayrıca tuttuğu piksel sayısı. */

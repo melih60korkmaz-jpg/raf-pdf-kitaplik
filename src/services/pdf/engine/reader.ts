@@ -7,6 +7,7 @@ import { findAll } from '../textMatch.ts';
 import { Curl } from './curl.ts';
 import { fail, openDocument, post } from './document.ts';
 import { FONT_FACES } from './fonts.ts';
+import { measureColumn, textRange, type Column } from './margins.ts';
 import { PageView, type Marks } from './pageView.ts';
 import { Reflow, type Place } from './reflow.ts';
 import { STYLES } from './styles.ts';
@@ -32,6 +33,13 @@ let observer: IntersectionObserver | null = null;
 const near = new Set<number>();
 let reflow: Reflow | null = null;
 let chapters: EngineChapter[] = [];
+/** Yazı sütunu, kitap açıldıktan sonra ölçülür. */
+let textColumn: Column | null = null;
+const centres = new Map<number, number>();
+/** Kırpılmış görünüme girerken bırakılan yakınlaştırma; çıkınca geri gelir. */
+let outerZoom = 1;
+/** Geniş telefonda bile satır bundan uzun olmaz (piksel). */
+const WIDEST_COLUMN = 700;
 let queue = Promise.resolve();
 let searchRun = 0;
 let positionTimer: ReturnType<typeof setTimeout>;
@@ -42,7 +50,13 @@ const clamp = (value: number, min: number, max: number) => Math.min(max, Math.ma
 const fitsWhole = (paged: boolean) =>
   options.fit === 'page' || (paged && options.spread && window.innerWidth > window.innerHeight);
 
+const cropping = () => options.crop && options.mode === 'scroll' && options.layout === 'original';
+
 function pageWidth(page: number, paged: boolean): number {
+  if (!paged && cropping() && textColumn) {
+    const shown = Math.min(window.innerWidth - 24, WIDEST_COLUMN) * (options.text.width / 100);
+    return Math.floor((shown / textColumn.span) * options.zoom);
+  }
   const spread = paged && options.spread ? 2 : 1;
   // Çift sayfada iki yaprak aynı genişlikte durur; uzun olan belirler.
   const pair = spread === 2 ? spreadPages(spreadStart(page, true), true, pdf.numPages) : [page];
@@ -94,6 +108,11 @@ function enqueue(page: number, paged: boolean, wanted: () => boolean) {
         const size = (p === page ? sheet : await pdf.getPage(p)).getViewport({ scale: 1 });
         aspects.set(p, size.height / size.width);
       }
+      if (textColumn && cropping() && !centres.has(page)) {
+        // Taramada sayfalar kayık olabilir; her sayfa kendi yazısına göre ortalanır.
+        const range = await textRange(sheet);
+        if (range && range[1] - range[0] > textColumn.span * 0.85) centres.set(page, (range[0] + range[1]) / 2);
+      }
       const width = pageWidth(page, paged);
       sizeHolder(item.element.parentElement, page, width);
       // Bellekteki sayfa yeniden takıldıysa işaretler güncel konumla yeniden çizilir.
@@ -108,7 +127,14 @@ function enqueue(page: number, paged: boolean, wanted: () => boolean) {
 
 function sizeHolder(holder: HTMLElement | null, page: number, width: number) {
   if (!holder) return;
-  holder.style.width = `${width}px`;
+  const crop = cropping();
+  const outer = crop ? Math.floor(window.innerWidth * options.zoom) : width;
+  holder.style.width = `${outer}px`;
+  if (crop) {
+    const centre = centres.get(page) ?? (page % 2 ? textColumn?.odd : textColumn?.even) ?? 0.5;
+    holder.style.setProperty('--sheet-width', `${width}px`);
+    holder.style.setProperty('--shift', `${Math.round(outer / 2 - centre * width)}px`);
+  }
   const height = `${Math.round(width * (aspects.get(page) ?? aspect))}px`;
   holder.style.height = height;
   holder.style.setProperty('--sheet', height);
@@ -116,14 +142,14 @@ function sizeHolder(holder: HTMLElement | null, page: number, width: number) {
 
 function reportPosition() {
   clearTimeout(positionTimer);
-  positionTimer = setTimeout(() => post({ type: 'position', page: current, zoom: options.zoom }), 300);
+  positionTimer = setTimeout(() => post({ type: 'position', page: current, zoom: options.crop ? outerZoom : options.zoom }), 300);
 }
 
 // ---- Dikey kaydırma ----
 
 function buildScroll() {
   column = document.createElement('div');
-  column.className = 'column';
+  column.className = cropping() ? 'column crop' : 'column';
   holders = [];
   near.clear();
   for (let page = 1; page <= pdf.numPages; page++) {
@@ -474,8 +500,9 @@ function showPlace({ page, at }: Place) {
 }
 
 /** İki görünüm de aynı yeri gösterecek biçimde yeniden kurar. */
-function switchLayout() {
-  const place = reflow ? reflow.place() : originalPlace();
+const currentPlace = () => (!pdf ? null : reflow ? reflow.place() : originalPlace());
+
+function switchLayout(place = currentPlace()) {
   build(place ?? { page: current });
   if (!reflow && place) showPlace(place);
 }
@@ -527,7 +554,7 @@ function applyLook() {
   const set = (name: string, value: string) => document.documentElement.style.setProperty(name, value);
   set('--page', theme.background);
   set('--ink', theme.text);
-  set('--frame', frameColor(theme));
+  set('--frame', options.crop ? theme.background : frameColor(theme));
   // Kenardaki sayfa yığını: zeminin koyu ve açık tonları.
   set('--edge1', mix(theme.background, '#000000', dark ? 0.35 : 0.14));
   set('--edge2', mix(theme.background, dark ? '#FFFFFF' : '#000000', 0.04));
@@ -804,6 +831,8 @@ export const readerCommands = {
   async read(length: number, initial: ReaderOptions) {
     try {
       options = initial;
+      outerZoom = options.zoom;
+      if (options.crop) options.zoom = 1;
       const style = document.createElement('style');
       style.textContent = `${FONT_FACES}\n${STYLES}`;
       document.head.appendChild(style);
@@ -822,6 +851,12 @@ export const readerCommands = {
       bindGestures();
       window.addEventListener('resize', onResize);
       const hasText = await hasTextLayer();
+      const measured = measureColumn(pdf, hasText)
+        .catch((): Column => ({ span: 1, odd: 0.5, even: 0.5 }))
+        .then((found) => (textColumn = found));
+      // Yatay açılışta sayfa doğrudan doğru boyda gelir; dikeyde ölçüm okumayı bekletmez.
+      if (options.crop) await measured;
+      else void measured.then(() => cropping() && switchLayout());
       build();
       post({ type: 'opened', pageCount: pdf.numPages, hasText });
     } catch (error) {
@@ -858,20 +893,28 @@ export const readerCommands = {
   previous: () => (reflow || options.mode === 'paged' ? turn(-1) : readerCommands.goTo(current - 1)),
   update(changes: Partial<ReaderOptions>) {
     if (!options) return;
-    const layout = (['layout', 'mode', 'direction', ...(options.layout === 'reflow' ? [] : (['fit', 'spread', 'paper'] as const))] as const).some(
+    const layout = (['layout', 'mode', 'direction', ...(options.layout === 'reflow' ? [] : (['fit', 'spread', 'paper', 'crop'] as const))] as const).some(
       (key) => changes[key] !== undefined && changes[key] !== options[key],
     );
     // Sayfa sığdırma biçimi değişince yakınlaştırma sıfırlanır.
     if (changes.fit !== undefined && changes.fit !== options.fit) options.zoom = 1;
     const recolored = !!changes.theme && JSON.stringify(changes.theme) !== JSON.stringify(options.theme);
     const typeset = !!changes.text && JSON.stringify(changes.text) !== JSON.stringify(options.text);
+    const cropped = changes.crop !== undefined && changes.crop !== options.crop;
+    const resized = cropping() && changes.text !== undefined && changes.text.width !== options.text.width;
     if (recolored) flush?.();
+    // Konum, sayfaların boyu değişmeden okunur.
+    const place = layout || resized ? currentPlace() : null;
+    if (cropped) {
+      if (changes.crop) outerZoom = options.zoom;
+      options.zoom = changes.crop ? 1 : outerZoom;
+    }
     Object.assign(options, changes);
     applyLook();
-    if (layout && pdf) {
+    if ((layout || resized) && pdf) {
       // Yeniden kurulumda saklı sayfalar eski renkleriyle takılmasın.
       if (recolored) views.forEach((item) => item.retheme(options.theme));
-      switchLayout();
+      switchLayout(place);
     } else if (pdf && reflow) {
       if (recolored) reflow.retheme(options.theme);
       if (typeset) reflow.relayout();

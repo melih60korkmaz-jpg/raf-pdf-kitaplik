@@ -22,7 +22,7 @@ export const DEFAULT_SETTINGS: Settings = {
   pageFit: 'width',
   twoPages: false,
   paperEffect: true,
-  landscapeText: true,
+  landscapeView: 'page',
   landscapeSpread: true,
   pageSound: true,
   pageHaptic: true,
