@@ -10,13 +10,14 @@ import { EmptyState } from '../../components/common/EmptyState';
 import { IconButton } from '../../components/common/IconButton';
 import { ProgressBar } from '../../components/common/Progress';
 import { Text } from '../../components/common/Text';
+import { ForecastText } from '../../components/statistics/ForecastText';
 import { ActivityRow } from '../../components/history/ActivityRow';
 import { STATUS_LABELS, STATUS_ORDER, UNKNOWN_AUTHOR } from '../../constants/labels';
 import { deskCounts, type DeskCounts } from '../../database/repositories/deskRepository';
 import { useActivities } from '../../features/history/useActivities';
 import { useDatabase } from '../../features/library/DatabaseContext';
 import { percent } from '../../features/pdf-reader/scrub';
-import { formatDuration } from '../../features/statistics/reading';
+import { finishForecast, formatDuration } from '../../features/statistics/reading';
 import { FolderPicker } from '../../components/library/FolderPicker';
 import { folderPath } from '../../features/library/folders';
 import { useLibrary } from '../../features/library/LibraryProvider';
@@ -43,6 +44,7 @@ function BookDetail({ book }: { book: Book }) {
   const [counts, setCounts] = useState<DeskCounts | null>(null);
   useFocusEffect(useCallback(() => void deskCounts(db, book.id).then(setCounts, () => {}), [db, book.id]));
   const activities = useActivities(book.id, 4);
+  const forecast = finishForecast(book, sessions, Date.now());
   const [picking, setPicking] = useState(false);
   const { colors } = useTheme();
   const { padding, isTablet } = useResponsive();
@@ -109,6 +111,7 @@ function BookDetail({ book }: { book: Book }) {
             <Text variant="caption" tone="secondary" style={styles.center}>
               Sayfa {book.lastReadPage} / {book.pageCount} · {percent(book.progress)}
             </Text>
+            {forecast && <ForecastText forecast={forecast} />}
           </View>
         )}
 

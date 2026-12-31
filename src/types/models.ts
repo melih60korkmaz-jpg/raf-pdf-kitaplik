@@ -1,3 +1,5 @@
+import type { Timer } from '../features/timer/timer.ts';
+
 export type ReadingStatus = 'unread' | 'reading' | 'completed' | 'later';
 
 export interface Book {
@@ -192,6 +194,8 @@ export interface Settings {
   speechRate: number;
   speechVoice: string;
   onboardingDone: boolean;
+  /** Yarım kalan okuma zamanlayıcısı. */
+  readingTimer: Timer | null;
   /** Belge klasörüne göreli yol. */
   profilePhoto: string;
 }

@@ -8,16 +8,19 @@ interface Props {
   label: string;
   onPress: () => void;
   accent?: boolean;
+  disabled?: boolean;
 }
 
-export function IconButton({ icon, label, onPress, accent }: Props) {
+export function IconButton({ icon, label, onPress, accent, disabled }: Props) {
   const { colors } = useTheme();
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityState={{ disabled }}
+      disabled={disabled}
       onPress={onPress}
-      style={({ pressed }) => [styles.button, { opacity: pressed ? 0.6 : 1 }]}>
+      style={({ pressed }) => [styles.button, { opacity: disabled ? 0.3 : pressed ? 0.6 : 1 }]}>
       <Ionicons name={icon} size={22} color={accent ? colors.accent : colors.text} />
     </Pressable>
   );

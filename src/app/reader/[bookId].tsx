@@ -32,6 +32,9 @@ import { useChapters } from '../../features/chapters/useChapters';
 import { useLibrary } from '../../features/library/LibraryProvider';
 import { EngineView, type EngineHandle } from '../../features/pdf-reader/EngineView';
 import { usePageFeedback } from '../../features/pdf-reader/usePageFeedback';
+import { TimerPill } from '../../components/timer/TimerPill';
+import { TimerSheet, TimerSummarySheet } from '../../components/timer/TimerSheet';
+import { useReadingTimer } from '../../features/timer/useReadingTimer';
 import { useReadingSession } from '../../features/pdf-reader/useReadingSession';
 import { useSettings } from '../../features/settings/SettingsProvider';
 import { PAGE_DWELL } from '../../features/statistics/sessionTracker';
@@ -57,7 +60,7 @@ export default function ReaderRoute() {
   return <Reader key={book.id} book={book} startPage={Number(page) || book.lastReadPage} visit={visit} />;
 }
 
-type Panel = 'menu' | 'contents' | 'marks' | 'search' | 'settings' | 'themes' | null;
+type Panel = 'menu' | 'contents' | 'marks' | 'search' | 'settings' | 'themes' | 'timer' | null;
 type Selection = Extract<EngineMessage, { type: 'selection' }>;
 
 /** `visit`: Kitap Masası'ndan dönüldüğünde değişir ve `startPage`e gidilir. */
@@ -68,7 +71,7 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
   const { savePosition, update, themes } = useLibrary();
   const engine = useRef<EngineHandle>(null);
   const marks = useMarks(book.id);
-  const track = useReadingSession(book.id, [startPage]);
+  const session = useReadingSession(book.id, [startPage]);
 
   const [page, setPage] = useState(startPage);
   const [pageCount, setPageCount] = useState(book.pageCount ?? 0);
@@ -105,7 +108,7 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
   const dims = useWindowDimensions();
   const twoUp = settings.pageLayout === 'original' && settings.pageMode === 'paged' && (settings.twoPages || (settings.landscapeSpread && dims.width > dims.height));
   /** Okuma etkinliği; sayfa verilirse o an görünen sayfalarla birlikte. */
-  const touch = (at?: number) => track(at === undefined ? undefined : spreadPages(spreadStart(at, twoUp), twoUp, pageCount || at));
+  const touch = (at?: number) => session.touch(at === undefined ? undefined : spreadPages(spreadStart(at, twoUp), twoUp, pageCount || at));
   const theme = resolveTheme([...READING_THEMES, ...themes], book.readingTheme, settings.readingTheme);
   const options: ReaderOptions = {
     page: startPage,
@@ -158,6 +161,8 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
   const visible = spreadPages(spreadStart(page, twoUp), twoUp, pageCount);
   const lastVisible = visible[visible.length - 1] ?? page;
   const progress = pageCount ? lastVisible / pageCount : 0;
+
+  const readingTimer = useReadingTimer(book.id, visible, session);
 
   // Üzerinde birkaç saniye kalınan sayfa okunmuş sayılır.
   useEffect(() => {
@@ -383,6 +388,7 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
     ['file-tray-full-outline', 'Kitap Masası', () => { setPanel(null); router.push({ pathname: '/desk/[bookId]', params: { bookId: book.id, inReader: '1' } }); }],
     ['create-outline', 'Bu sayfaya not ekle', () => { setPanel(null); setPicked(null); setDialog('note'); }],
     ['volume-high-outline', 'Sesli oku', () => { setPanel(null); setAudio(true); speech.controller.start(page); }],
+    ['timer-outline', 'Okuma zamanlayıcısı', () => setPanel('timer')],
     ['color-palette-outline', 'Okuma modları', () => setPanel('themes')],
     ['settings-outline', 'Okuma ayarları', () => setPanel('settings')],
     focus
@@ -439,6 +445,9 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
               Kitap açılıyor…
             </Text>
           </View>
+        )}
+        {readingTimer.timer && barsShown && (
+          <TimerPill timer={readingTimer.timer} top={focus ? insets.top + 52 : spacing.sm} onPress={() => setPanel('timer')} />
         )}
         {jump && barsShown && (
           <Pressable
@@ -535,14 +544,18 @@ function Reader({ book, startPage: target, visit }: { book: Book; startPage: num
 
       {panel === 'menu' && (
         <Sheet title={book.title.slice(0, 40)} onClose={() => setPanel(null)}>
+          <ScrollView>
           {menu.map(([icon, label, onPress]) => (
             <Pressable key={label} accessibilityRole="button" onPress={onPress} style={[styles.menuRow, { borderColor: colors.divider }]}>
               <Ionicons name={icon} size={22} color={colors.accent} />
               <Text>{label}</Text>
             </Pressable>
           ))}
+          </ScrollView>
         </Sheet>
       )}
+      {panel === 'timer' && <TimerSheet store={readingTimer} onClose={() => setPanel(null)} />}
+      <TimerSummarySheet store={readingTimer} />
       {panel === 'contents' && (
         <Sheet title="Bölümler" onClose={() => setPanel(null)}>
           <ChaptersPanel

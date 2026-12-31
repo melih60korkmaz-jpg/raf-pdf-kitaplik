@@ -31,7 +31,8 @@ import { addBookmark, addHighlight, addNote, deleteMark, listBookmarks, listHigh
 import { insertSession, listSessions } from '../src/database/repositories/sessionRepository.ts';
 import { SpeechController } from '../src/features/audio/speechController.ts';
 import { fixEncoding, pageSentences, splitSentences, toSpeech } from '../src/features/audio/textCleaning.ts';
-import { formatDuration, lastDays, readingSummary, streak } from '../src/features/statistics/reading.ts';
+import { dailyAverage, finishForecast, formatDuration, lastDays, monthDays, periods, readingSummary, streak } from '../src/features/statistics/reading.ts';
+import { clock, elapsedOf, pauseTimer, remainingOf, resumeTimer, shouldAutoResume, startTimer } from '../src/features/timer/timer.ts';
 import { SessionTracker } from '../src/features/statistics/sessionTracker.ts';
 import { readHeader, writeHeader } from '../src/services/backup/backupFormat.ts';
 import { collectManifest, restoreRecords } from '../src/services/backup/restoreData.ts';
@@ -695,4 +696,48 @@ test('okuma geçmişi kayıtlardan türetilir, eski kayıtları da gösterir', a
   const day = 86_400_000;
   const groups = groupByDay([now, now - 1000, now - day, now - 5 * day].map((createdAt) => ({ ...list[0], createdAt })), now);
   assert.deepEqual(groups.map((g) => [g.title, g.data.length]), [['Bugün', 2], ['Dün', 1], ['28 Şubat 2026', 1]]);
+});
+
+test('istatistik: haftalar, aylar, takvim, ortalama ve bitiş tahmini', () => {
+  const at = (month: number, day: number, hour = 12) => new Date(2026, month - 1, day, hour).getTime();
+  const s = (time: number, duration: number, pagesRead = 10, bookId = 'a') => ({
+    id: String(time), bookId, startedAt: time, endedAt: time, duration, pagesRead, startPage: null, endPage: null,
+  });
+  // 2026-03-29 pazar, 2026-03-30 pazartesi.
+  const sessions = [s(at(2, 28), 50), s(at(3, 23, 0), 100), s(at(3, 29, 23), 200), s(at(3, 30, 0), 400)];
+  const now = at(3, 31);
+  assert.deepEqual(periods(sessions, 'week', 3, now).map((b) => b.seconds), [0, 300, 400]);
+  assert.deepEqual(periods(sessions, 'month', 2, now).map((b) => b.seconds), [50, 700]);
+  assert.equal(periods(sessions, 'month', 12, now)[0].title, 'Nisan 2025');
+  const march = monthDays(now, 0);
+  assert.deepEqual([march.leading, march.dates.length], [6, 31]);
+  assert.equal(monthDays(now, -1).dates.length, 28);
+  // Son 30 gün 2 Mart'ta başlar; daha eski okuma olduğu için 30'a bölünür.
+  assert.equal(dailyAverage(sessions, now), Math.round(700 / 30));
+  assert.equal(dailyAverage(sessions.slice(3), now), 200);
+  assert.equal(dailyAverage([], now), 0);
+  const book = { id: 'a', pageCount: 200, progress: 0.4, readingStatus: 'reading' } as Book;
+  // 23–31 Mart: 9 günde 30 sayfa; kalan 120 sayfa 36 gün.
+  const forecast = finishForecast(book, sessions, now)!;
+  assert.deepEqual([forecast.remaining, forecast.days], [120, 36]);
+  assert.equal(forecast.date, at(5, 6));
+  assert.equal(finishForecast(book, sessions.slice(3), now), null, 'tek günle tahmin yok');
+  assert.equal(finishForecast({ ...book, readingStatus: 'completed' }, sessions, now), null);
+  assert.equal(finishForecast({ ...book, pageCount: 20000 }, sessions, now), null, 'bir yıldan uzun');
+});
+
+test('zamanlayıcı: duraklama ve arka plan sayılmaz, süre hedefi aşmaz', () => {
+  const minute = 60_000;
+  let t = startTimer(25, 0);
+  assert.equal(remainingOf(t, 10 * minute), 15 * minute);
+  t = pauseTimer(t, 10 * minute, true);
+  assert.equal(elapsedOf(t, 500 * minute), 10 * minute);
+  assert.ok(shouldAutoResume(t, 20 * minute));
+  assert.ok(!shouldAutoResume(t, 50 * minute), 'uzun aradan sonra kendiliğinden sürmez');
+  t = resumeTimer(t, 20 * minute);
+  assert.equal(elapsedOf(t, 25 * minute), 15 * minute);
+  assert.ok(!shouldAutoResume(pauseTimer(t, 25 * minute, false), 26 * minute), 'elle duraklatılan bekler');
+  assert.equal(elapsedOf(t, 900 * minute), 25 * minute);
+  assert.equal(elapsedOf(t, 0), 10 * minute, 'saat geri alınırsa süre azalmaz');
+  assert.deepEqual([clock(0), clock(59_001), clock(754_000), clock(3_600_000)], ['00:00', '01:00', '12:34', '1:00:00']);
 });

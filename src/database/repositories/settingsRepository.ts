@@ -28,6 +28,7 @@ export const DEFAULT_SETTINGS: Settings = {
   speechRate: 1,
   speechVoice: '',
   onboardingDone: false,
+  readingTimer: null,
   profilePhoto: '',
 };
 

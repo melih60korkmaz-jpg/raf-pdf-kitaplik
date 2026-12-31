@@ -26,10 +26,12 @@ Her aşama test edilip yayınlandıktan sonra sıradakine geçilir. Var olan iş
 - Okuma geçmişi `reading_activities` görünümüdür: ayrı kayıt tutulmaz, not, alıntı, oturum gibi kayıtların tarihinden türetilir. Silinen kayıt geçmişten de çıkar.
 - Oturumlar başlangıç ve bitiş sayfasını tutar; çift sayfada iki sayfa da sayılır.
 
-## Aşama 4 — İstatistik ve zamanlayıcı
+## Aşama 4 — İstatistik ve zamanlayıcı (tamamlandı)
 
-- Var: gerçek oturum ölçümü (arka planda durur), toplamlar, 7/30 günlük grafik, hedef, seri, en çok okunan.
-- Eksik: günlük ortalama, en uzun oturum, takvim, bitiş tahmini, zamanlayıcı.
+- Toplamlar, 30 günlük ortalama, en uzun oturum; 7 gün, 30 gün, 12 hafta, 12 ay grafikleri; hedefe göre renklenen takvim.
+- Bitiş tahmini son 14 günün hızına dayanır; en az iki ayrı gün okunmadıysa verilmez.
+- Zamanlayıcı ayrı istatistik tutmaz, ölçülen oturumu yönetir. Arka planda veya başka ekranda durur, 30 dakika içinde dönülünce sürer; uygulama kapanırsa kaldığı yerden devam eder.
+- 10 saniyeden kısa oturum parçaları yazılmaz; sık bölünen bir zamanlayıcıda istatistik birkaç saniye az görünebilir.
 
 ## Aşama 5 — PDF araçları, dışa aktarma, yedek
 
