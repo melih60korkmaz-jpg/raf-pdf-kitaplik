@@ -136,12 +136,12 @@ export default function SettingsScreen() {
           <Text variant="heading">Gizlilik politikası</Text>
           <Text variant="caption" tone="secondary">
             PDF dosyaların, kitap bilgilerin ve ayarların yalnızca bu cihazda saklanır. Uygulama bunları hiçbir
-            sunucuya göndermez (yapay zekâ sesi seçersen okunan cümleler dışında); hesap, reklam ve analiz aracı kullanmaz. Cihazının sistem yedeği (ör. iCloud)
+            sunucuya göndermez (ses sunucusuna bağlanırsan okunan cümleler dışında); hesap, reklam ve analiz aracı kullanmaz. Cihazının sistem yedeği (ör. iCloud)
             açıksa uygulama verileri o yedeğe dahil olabilir.
           </Text>
           <Text variant="caption" tone="secondary">
             Fotoğraflarına yalnızca sen profil fotoğrafı seçtiğinde erişilir. Sesli okuma varsayılan olarak cihazın kendi
-            sesini kullanır. Yapay zekâ sesini sen açarsan yalnızca okunan cümleler, bağlandığın ses sunucusuna gönderilir; dosya ve kitap adı gitmez. Okuraf Pro ödemesini App Store alır; kart bilgin uygulamaya gelmez. Yedek dosyası yalnızca senin seçtiğin yere kaydedilir ve şifreli değildir. Kitabı veya
+            sesini kullanır. Ema telefonda çalışır. Ses sunucusu isteyen bir ses seçersen yalnızca okunan cümleler o sunucuya gönderilir; dosya ve kitap adı gitmez. Okuraf Pro ödemesini App Store alır; kart bilgin uygulamaya gelmez. Yedek dosyası yalnızca senin seçtiğin yere kaydedilir ve şifreli değildir. Kitabı veya
             uygulamayı silmek ilgili verileri de siler.
           </Text>
         </Card>

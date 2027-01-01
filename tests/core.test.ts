@@ -1,3 +1,5 @@
+import { emaSpeech } from '../src/features/audio/ema/synth.ts';
+import { numberWords, pieces, spokenTurkish } from '../src/features/audio/ema/spoken.ts';
 import { createServer } from 'node:http';
 import { NeuralSpeaker } from '../src/features/audio/neuralSpeaker.ts';
 import { cleanServerUrl, synthesize, voiceKey } from '../src/services/voice/voiceServer.ts';
@@ -436,6 +438,48 @@ test('yapay zekâ sesi: sıradakini hazırlar, gereksiz isteği iptal eder, hata
   await tick();
   assert.deepEqual([c.state.status, c.state.notice], ['paused', 'Sunucu yok']);
   assert.ok(aborted.includes('yavaş'));
+});
+
+test('Ema: sayı, tarih, birim ve kısaltma okunuşu', () => {
+  assert.equal(numberWords('1001'), 'bin bir');
+  assert.equal(numberWords('2311000'), 'iki milyon üç yüz on bir bin');
+  const says: [string, string][] = [
+    ["29 Mayıs 1453'te İstanbul", 'yirmi dokuz mayıs bin dört yüz elli üçte istanbul'],
+    ['15.10.2026 tarihinde', 'on beş ekim iki bin yirmi altı tarihinde'],
+    ["saat 14:30'da, 9:05", 'saat on dört otuzda, dokuz sıfır beş'],
+    ['1.250.000 TL, ₺45, 3,5 km', 'bir milyon iki yüz elli bin lira, kırk beş lira, üç virgül beş kilometre'],
+    ["%60'ı ve 2'şer, 12'nci, 4'ü", 'yüzde altmışı ve ikişer, on ikinci, dördü'],
+    ['1914-1918 yılları, 10-15 kişi', 'bin dokuz yüz on dört ile bin dokuz yüz on sekiz yılları, on ila on beş kişi'],
+    ["21. yüzyıl, 1. Dünya Savaşı, TBMM ABD'nin", 'yirmi birinci yüzyıl, birinci dünya savaşı, te be me me a be denin'],
+    ['Hâlâ “güzel” mi… BU VE ŞU', 'hala "güzel" mi... bu ve şu'],
+  ];
+  for (const [written, spoken] of says) assert.equal(spokenTurkish(written), spoken);
+  assert.match(spokenTurkish('α 漢字 😀 w'), /^[ a-z]*$/);
+});
+
+test('Ema: uzun metin bölünür, harf kaybolmaz, ses dosyası düzgün', async () => {
+  const text = spokenTurkish('Uzun bir cümle, virgüllerle sürüp gidiyor. '.repeat(12) + 'son');
+  const parts = pieces(text);
+  assert.ok(parts.length > 2 && parts.every((p) => p.text.length <= 181 && /[.!?]$/.test(p.text)));
+  assert.equal(parts.map((p) => p.text).join(' ').replace(/[^\p{L}]/gu, ''), text.replace(/[^\p{L}]/gu, ''));
+  assert.deepEqual(pieces('... , -'), []);
+  const fed: Record<string, { data: ArrayLike<number>; dims: number[] }>[] = [];
+  const runtime = {
+    text: { run: async (f: never) => { fed.push(f); const n = (f as { ids: { data: Int32Array } }).ids.data.length; return { h: { data: null }, dur: { data: new Float32Array(n).fill(2) } }; } },
+    sound: { run: async (f: never) => { fed.push(f); return { z: { data: null } }; } },
+    decoder: { run: async () => ({ audio: { data: new Int16Array([1, -2, 3]) } }) },
+    tensor: (type: string, data: unknown, dims: number[]) => ({ type, data, dims }),
+  };
+  const file = await emaSpeech(runtime as never, 'Ali geldi', new AbortController().signal);
+  // "ali " 4 harf, "geldi." 6 harf; harf başına iki kare.
+  assert.deepEqual([...Array.from(fed[1].cw.data)], [0, 0, 0, 0, 1, 1, 1, 1, 1, 1]);
+  assert.deepEqual([fed[1].fw.dims, Array.from(fed[1].fw.data).filter((w) => w === 0).length], [[1, 20], 8]);
+  assert.deepEqual([fed[1].noise.dims, fed[1].noise.data.length], [[1, 4, 20, 64], 5120]);
+  assert.equal(file.length, 50);
+  assert.equal(new DataView(file.buffer).getUint32(40, true), 6);
+  const stop = new AbortController();
+  stop.abort();
+  await assert.rejects(emaSpeech(runtime as never, 'Ali', stop.signal));
 });
 
 test('ses sunucusu istemcisi: adres, bekleme, yeniden deneme ve yetki', async () => {

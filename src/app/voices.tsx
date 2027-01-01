@@ -5,10 +5,12 @@ import { ActivityIndicator, AppState, Linking, Pressable, ScrollView, StyleSheet
 import { Button } from '../components/common/Button';
 import { Card } from '../components/common/Card';
 import { Chip } from '../components/common/Chip';
+import { Sheet } from '../components/common/Sheet';
 import { Text } from '../components/common/Text';
 import { RATES, rateLabel } from '../components/reader/AudioBar';
+import { APACHE_LICENSE } from '../constants/apacheLicense';
 import { deviceRate, isNatural, isTurkish } from '../features/audio/deviceVoices';
-import { neuralClip, neuralReady } from '../features/audio/neuralVoice';
+import { neuralClip, neuralReady, onPhone, serverReady } from '../features/audio/neuralVoice';
 import { useClips } from '../features/audio/useClipPlayer';
 import { useSettings } from '../features/settings/SettingsProvider';
 import { MAX_CONTENT_WIDTH, useResponsive } from '../hooks/useResponsive';
@@ -40,7 +42,8 @@ export default function VoicesScreen() {
   const [active, setActive] = useState<{ id: string; waiting: boolean } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const request = useRef<AbortController | null>(null);
-  const connected = neuralReady(settings);
+  const connected = serverReady(settings);
+  const [license, setLicense] = useState(false);
   const own = text.trim() !== SAMPLE;
 
   const stop = useCallback(() => {
@@ -130,7 +133,7 @@ export default function VoicesScreen() {
     updateSetting('speechVoice', id);
   };
   const chooseNeural = (id: string) => {
-    if (!connected) return setError('Bu sesle kitap okumak için önce aşağıdan ses sunucusuna bağlan. Örnekleri bağlanmadan da dinleyebilirsin.');
+    if (!neuralReady(settings, id)) return setError('Bu sesle kitap okumak için önce aşağıdan ses sunucusuna bağlan. Örnekleri bağlanmadan da dinleyebilirsin.');
     setError(null);
     updateSetting('neuralVoice', id);
     updateSetting('speechEngine', 'neural');
@@ -171,12 +174,14 @@ export default function VoicesScreen() {
           <Text variant="heading">Yapay zekâ sesleri</Text>
           <Text variant="small" tone="secondary">
             {own && !connected
-              ? 'Kendi metnini bu seslerle dinlemek için ses sunucusuna bağlan.'
+              ? onPhone('ema')
+                ? 'Ema telefonda okur, internet gerekmez. Diğer sesler ses sunucusu ister.'
+                : 'Kendi metnini bu seslerle dinlemek için ses sunucusuna bağlan.'
               : own
-                ? 'Metnin ses sunucusunda seslendirilir.'
+                ? 'Metnini bu sesler okur.'
                 : 'Örnek metnin hazır kayıtları çalınır; internet gerekmez.'}
           </Text>
-          {NEURAL_VOICES.map((v) => row(v.id, v.name, v.detail, neural && settings.neuralVoice === v.id, () => void playNeural(v.id), () => chooseNeural(v.id)))}
+          {NEURAL_VOICES.map((v) => row(v.id, v.name, onPhone(v.id) ? `${v.detail} · telefonda çalışır, internetsiz` : v.detail, neural && settings.neuralVoice === v.id, () => void playNeural(v.id), () => chooseNeural(v.id)))}
         </Card>
         <Card style={styles.block}>
           <Text variant="heading">Telefonun sesleri</Text>
@@ -197,7 +202,7 @@ export default function VoicesScreen() {
         <Card style={styles.block}>
           <Text variant="heading">Ses kaynakları</Text>
           <Text variant="small" tone="secondary">
-            Bu sesler yapay zekâ ile üretilir, gerçek kişilere ait değildir. Hazır kayıtlar MP3’e çevrildi ve ses düzeyleri eşitlendi.
+            Bu sesler yapay zekâ ile üretilir, gerçek kişilere ait değildir. Hazır kayıtlar MP3’e çevrildi ve ses düzeyleri eşitlendi; Ema’nın modeli telefonda çalışacak biçime çevrildi.
           </Text>
           {NEURAL_VOICES.map((v) => (
             <Pressable key={v.id} accessibilityRole="link" onPress={() => void Linking.openURL(v.url)} style={styles.link}>
@@ -206,8 +211,20 @@ export default function VoicesScreen() {
               </Text>
             </Pressable>
           ))}
+          <Pressable accessibilityRole="button" onPress={() => setLicense(true)} style={styles.link}>
+            <Text variant="caption" tone="accent">
+              Ema’nın lisans metni (Apache 2.0)
+            </Text>
+          </Pressable>
         </Card>
       </View>
+      {license && (
+        <Sheet title="Apache 2.0" onClose={() => setLicense(false)}>
+          <ScrollView>
+            <Text variant="small">{APACHE_LICENSE}</Text>
+          </ScrollView>
+        </Sheet>
+      )}
     </ScrollView>
   );
 }
@@ -219,7 +236,7 @@ function ServerCard() {
   const [code, setCode] = useState(settings.voiceCode);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ text: string; bad: boolean } | null>(null);
-  const connected = neuralReady(settings);
+  const connected = serverReady(settings);
 
   const connect = async () => {
     const address = cleanServerUrl(url);
@@ -241,9 +258,9 @@ function ServerCard() {
   const disconnect = () => {
     updateSetting('voiceServer', '');
     updateSetting('voiceCode', '');
-    updateSetting('speechEngine', 'device');
+    if (!onPhone(settings.neuralVoice)) updateSetting('speechEngine', 'device');
     setCode('');
-    setNote({ text: 'Bağlantı kaldırıldı. Kitapları telefonun sesi okur.', bad: false });
+    setNote({ text: 'Bağlantı kaldırıldı.', bad: false });
   };
   const input = [styles.field, { color: colors.text, borderColor: colors.divider }];
 
@@ -251,7 +268,7 @@ function ServerCard() {
     <Card style={styles.block}>
       <Text variant="heading">Ses sunucusu{connected ? ' · bağlı' : ''}</Text>
       <Text variant="small" tone="secondary">
-        Kitabı yapay zekâ sesi okurken yalnızca okunan cümleler bu sunucuya gider. PDF dosyan ve kitap adı gönderilmez; sunucu metni saklamaz.
+        {onPhone('ema') ? 'Ema için gerekmez. Diğer yapay zekâ sesleri okurken' : 'Kitabı yapay zekâ sesi okurken'} yalnızca okunan cümleler bu sunucuya gider. PDF dosyan ve kitap adı gönderilmez; sunucu metni saklamaz.
       </Text>
       <TextInput accessibilityLabel="Sunucu adresi" placeholder="https://…" placeholderTextColor={colors.textSecondary} autoCapitalize="none" autoCorrect={false} keyboardType="url" value={url} onChangeText={setUrl} style={input} />
       <TextInput accessibilityLabel="Erişim kodu" placeholder="Erişim kodu" placeholderTextColor={colors.textSecondary} autoCapitalize="none" autoCorrect={false} secureTextEntry value={code} onChangeText={setCode} style={input} />

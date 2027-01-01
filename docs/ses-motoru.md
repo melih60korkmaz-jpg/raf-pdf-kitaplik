@@ -47,6 +47,14 @@ Kelimeler Whisper small ile denetlendi; bitişik/ayrı yazım farkları sayılma
 - Uygulama: mevcut `SpeechController` iki sesi de sürer. `NeuralSpeaker` sıradaki üç cümleyi önceden hazırlar; sesler telefonda en çok 200 MB saklanır.
 - Kod uygulamanın içinde yoktur, kullanıcı girer. Mağaza sürümünde herkese ortak kod verilmemeli; Pro sahipliğine bağlı yetkilendirme gerekir.
 
+## Ema telefonda
+
+- Modeller `assets/ema/` içinde (ONNX, 18 MB). Ağırlıklar yarım duyarlıkla saklanır, açılırken tam duyarlığa çevrilir. Çalıştırıcı: `onnxruntime-react-native`.
+- `src/features/audio/ema/`: `spoken.ts` sayı, tarih ve kısaltmaları yazıya çevirir; `synth.ts` modeli sürer; `phoneEma.ts` telefondaki çalıştırıcıyı açar.
+- Çalıştırıcı uygulamanın yerel kısmındadır: Expo Go'da ve 1.0.0 (15) ile öncesinde Ema telefonda çalışmaz, uygulama telefonun sesini kullanır.
+- Bilgisayarda iki iş parçacığıyla 1 saniyelik ses 0,09–0,11 saniyede üretildi; 126 kelimede bir kelime farklı duyuldu. iPhone'daki hız, ısınma ve pil ölçülmedi.
+- Mert, Kerem ve Ayşe için ses sunucusu gerekir.
+
 ## Kalan
 
 1. Sunucuyu yayınlamak. `server/Dockerfile` hazır, imaj henüz derlenmedi.

@@ -1,18 +1,18 @@
 import { Directory, File, Paths } from 'expo-file-system';
 
-/** Yaklaşık 7 saatlik ses. */
+/** Sunucudan gelen sesle yaklaşık 7 saat, telefonda üretilenle yaklaşık 35 dakika. */
 const LIMIT = 200 * 1024 * 1024;
 const directory = () => new Directory(Paths.cache, 'voice');
 const files = () => (directory().exists ? directory().list().filter((entry) => entry instanceof File) : []);
 
-export function cachedVoice(key: string): string | null {
-  const file = new File(directory(), `${key}.mp3`);
+export function cachedVoice(name: string): string | null {
+  const file = new File(directory(), name);
   return file.exists && file.size > 0 ? file.uri : null;
 }
 
-export async function storeVoice(key: string, data: Uint8Array): Promise<string> {
+export async function storeVoice(name: string, data: Uint8Array): Promise<string> {
   directory().create({ intermediates: true, idempotent: true });
-  const file = new File(directory(), `${key}.mp3`);
+  const file = new File(directory(), name);
   await file.write(data);
   trim(file.name);
   return file.uri;

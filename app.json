@@ -49,7 +49,7 @@
         "expo-audio",
         {
           "microphonePermission": false,
-          "enableBackgroundPlayback": false
+          "enableBackgroundPlayback": true
         }
       ]
     ],

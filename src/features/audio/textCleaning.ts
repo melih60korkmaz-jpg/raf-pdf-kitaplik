@@ -171,7 +171,7 @@ export function toSpeech(sentence: string): string {
   // Taramada virgül yerine çıkan nokta: "Barron. söz konusu". "3. bölüm" ve "A. ile" korunur.
   text = text.replace(/(\p{L}{2})\.(?=\s\p{Ll})/gu, '$1,');
   // Büyük harfli başlıklar harf harf okunmasın.
-  text = text.replace(/(?<!\p{L})\p{Lu}{4,}(?!\p{L})/gu, (word) => (ROMAN.test(word) ? word : word[0] + trLower(word.slice(1))));
+  text = text.replace(/(?<!\p{L})\p{Lu}{4,}(?!\p{L})/gu, (word) => (ROMAN.test(word) || !/[AEIİOÖUÜÂÎÛ]/.test(word) ? word : word[0] + trLower(word.slice(1))));
   return text
     .replace(/^[\s–—-]+/, '')
     .replace(/\s+([.,;:!?…])/g, '$1')
