@@ -9,7 +9,8 @@
     "android": "expo start --android",
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/*.test.ts",
-    "build:pdf": "node scripts/build-pdf-engine.mjs"
+    "build:pdf": "node scripts/build-pdf-engine.mjs",
+    "postinstall": "patch-package"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.2",
@@ -48,6 +49,7 @@
     "@types/node": "^22",
     "@types/react": "~19.3.0",
     "esbuild": "^0.28.2",
+    "patch-package": "^8.0.1",
     "pdfjs-dist": "^6.5.438",
     "tsx": "^4",
     "typescript": "~6.0.3"
